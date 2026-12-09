@@ -7,6 +7,7 @@
 import { useState, useEffect } from "react";
 import { observer } from "mobx-react";
 import Link from "next/link";
+import useSWR from "swr";
 // icons
 import { ChevronDownOutline, LogOutOutline, MailsOutline, PlusCircleOutline } from "@makeplane/propel/icons";
 // plane imports
@@ -26,8 +27,12 @@ import { useAppTheme } from "@/hooks/store/use-app-theme";
 import { useWorkspace } from "@/hooks/store/use-workspace";
 import { useUser, useUserProfile } from "@/hooks/store/user";
 import { useInstance } from "@/hooks/store/use-instance";
+// services
+import { WorkspaceService } from "@/services/workspace.service";
 // components
 import SidebarDropdownItem from "./dropdown-item";
+
+const workspaceService = new WorkspaceService();
 
 type WorkspaceMenuRootProps = {
   variant: "sidebar" | "top-navigation";
@@ -38,9 +43,19 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
   // store hooks
   const { toggleSidebar, toggleAnySidebarDropdown } = useAppTheme();
   const { config } = useInstance();
-  const { signOut } = useUser();
+  const { data: currentUser, signOut } = useUser();
   const { updateUserProfile } = useUserProfile();
   const { currentWorkspace: activeWorkspace, workspaces } = useWorkspace();
+  const { data: invitations } = useSWR(
+    currentUser?.id ? "USER_WORKSPACE_INVITATIONS" : null,
+    () => workspaceService.userWorkspaceInvitations(),
+    {
+      refreshInterval: 60000,
+      revalidateOnFocus: true,
+      shouldRetryOnError: false,
+    }
+  );
+  const pendingInvitesCount = invitations?.length ?? 0;
   // derived values
   const isWorkspaceCreationDisabled = config?.is_workspace_creation_disabled ?? false;
   // translation
@@ -91,7 +106,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
               <button
                 type="button"
                 className={cn(
-                  "flex size-8 w-full items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
+                  "relative flex size-8 w-full items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
                   {
                     "bg-layer-1": isWorkspaceMenuOpen,
                   }
@@ -108,6 +123,12 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                     />
                   }
                 />
+                {pendingInvitesCount > 0 && (
+                  <span
+                    className="ring-surface-1 absolute top-0.5 right-0.5 size-2 rounded-full bg-danger-primary ring-2"
+                    aria-hidden="true"
+                  />
+                )}
               </button>
             }
           />
@@ -134,6 +155,9 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
                   />
                   <h4 className="truncate text-body-sm-medium text-primary">{activeWorkspace?.name ?? t("loading")}</h4>
                 </div>
+                {pendingInvitesCount > 0 && (
+                  <span className="size-2 flex-shrink-0 rounded-full bg-danger-primary" aria-hidden="true" />
+                )}
                 <ChevronDownOutline
                   className={cn("size-4 flex-shrink-0 text-placeholder duration-300", {
                     "rotate-180": isWorkspaceMenuOpen,
@@ -182,6 +206,7 @@ export const WorkspaceMenuRoot = observer(function WorkspaceMenuRoot(props: Work
             <MenuItem
               icon={<Icon icon={MailsOutline} />}
               label={t("workspace_invites")}
+              secondaryText={pendingInvitesCount > 0 ? String(pendingInvitesCount) : undefined}
               render={<Link href="/invitations" className="min-h-8" />}
               onClick={handleItemClick}
             />

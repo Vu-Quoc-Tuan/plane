@@ -20,11 +20,13 @@ export const UserProvider = observer(function UserProvider({ children }: React.P
     shouldRetryOnError: false,
   });
 
-  useSWR("INSTANCE_ADMINS", () => fetchInstanceAdmins());
+  useSWR(currentUser ? "INSTANCE_ADMINS" : null, () => fetchInstanceAdmins(), {
+    shouldRetryOnError: false,
+  });
 
   useEffect(() => {
     const localValue = localStorage && localStorage.getItem("god_mode_sidebar_collapsed");
-    const localBoolValue = localValue ? (localValue === "true" ? true : false) : false;
+    const localBoolValue = localValue === "true";
     if (isSidebarCollapsed === undefined && localBoolValue != isSidebarCollapsed) toggleSidebar(localBoolValue);
   }, [isSidebarCollapsed, currentUser, toggleSidebar]);
 

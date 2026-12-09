@@ -29,7 +29,8 @@ class BaseModel(AuditModel):
                 user = get_current_user()
 
                 if user is None or user.is_anonymous:
-                    self.created_by = None
+                    if self._state.adding and self.created_by_id is None:
+                        self.created_by = None
                     self.updated_by = None
                 else:
                     # Check if the model is being created or updated
