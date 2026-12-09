@@ -13,10 +13,12 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 
 # Module imports
+from plane.bgtasks.netchat_task import send_netchat_dm_task
 from plane.db.models import User, Workspace, WorkspaceMemberInvite
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
 from plane.utils.exception_logger import log_exception
+from plane.utils.netchat import build_workspace_invite_dm_message, is_netchat_enabled
 
 
 @shared_task
@@ -61,6 +63,22 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
 
         workspace_member_invite.message = text_content
         workspace_member_invite.save()
+
+        if is_netchat_enabled():
+            try:
+                inviter_name = user.first_name or user.display_name or user.email
+                send_netchat_dm_task.delay(
+                    email,
+                    build_workspace_invite_dm_message(
+                        inviter_name=inviter_name,
+                        workspace_name=workspace.name,
+                        invite_url=abs_url,
+                    ),
+                )
+            except Exception:
+                logging.getLogger("plane.worker").warning(
+                    "Failed to enqueue NetChat workspace invite DM", exc_info=True
+                )
 
         connection = get_connection(
             host=EMAIL_HOST,

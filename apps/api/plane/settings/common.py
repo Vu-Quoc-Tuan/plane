@@ -408,6 +408,8 @@ CELERY_IMPORTS = (
     # issue version tasks
     "plane.bgtasks.issue_version_sync",
     "plane.bgtasks.issue_description_version_sync",
+    # netchat dm task
+    "plane.bgtasks.netchat_task",
 )
 
 FILE_SIZE_LIMIT = int(os.environ.get("FILE_SIZE_LIMIT", 5242880))
@@ -631,3 +633,15 @@ if ENABLE_DRF_SPECTACULAR:
     REST_FRAMEWORK["DEFAULT_SCHEMA_CLASS"] = "drf_spectacular.openapi.AutoSchema"
     INSTALLED_APPS.append("drf_spectacular")
     from .openapi import SPECTACULAR_SETTINGS  # noqa: F401
+
+# NetChat Bot DM Integration (opt-in; disabled when NETCHAT_BOT_TOKEN is empty)
+NETCHAT_BOT_BASE_URL = os.environ.get("NETCHAT_BOT_BASE_URL", "https://bot-netchat.viettel.vn").strip().rstrip("/")
+NETCHAT_BOT_TOKEN = os.environ.get("NETCHAT_BOT_TOKEN", "").strip()
+NETCHAT_USER_ENDPOINT = os.environ.get("NETCHAT_USER_ENDPOINT", "/api/v4/users").strip()
+NETCHAT_CHANNEL_ENDPOINT = os.environ.get("NETCHAT_CHANNEL_ENDPOINT", "/api/v4/channels").strip()
+NETCHAT_MESSAGE_ENDPOINT = os.environ.get("NETCHAT_MESSAGE_ENDPOINT", "/api/v4/posts").strip()
+_netchat_timeout_raw = os.environ.get("NETCHAT_TIMEOUT_SECONDS", "20").strip()
+NETCHAT_TIMEOUT_SECONDS = (
+    int(_netchat_timeout_raw) if _netchat_timeout_raw.isdecimal() and int(_netchat_timeout_raw) > 0 else 20
+)
+NETCHAT_RATE_LIMIT = os.environ.get("NETCHAT_RATE_LIMIT", "15/m").strip() or "15/m"

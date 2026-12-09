@@ -1,0 +1,155 @@
+# Copyright (c) 2023-present Plane Software, Inc. and contributors
+# SPDX-License-Identifier: AGPL-3.0-only
+# See the LICENSE file for details.
+
+from __future__ import annotations
+
+import logging
+
+from celery import shared_task
+from django.conf import settings
+
+from plane.db.models import User
+from plane.utils.netchat import (
+    NetchatDmClient,
+    NetchatNonRetryableError,
+    NetchatRetryableError,
+    build_issue_dm_message,
+    is_netchat_enabled,
+)
+
+logger = logging.getLogger("plane.worker")
+
+_EVENT_PRIORITY = {
+    "mention": 3,
+    "assign": 2,
+    "comment": 1,
+}
+
+
+@shared_task(
+    bind=True,
+    rate_limit=settings.NETCHAT_RATE_LIMIT,
+    autoretry_for=(NetchatRetryableError,),
+    retry_backoff=30,
+    max_retries=2,
+    retry_jitter=True,
+)
+def send_netchat_dm_task(self, recipient: str, message: str) -> bool:
+    if not is_netchat_enabled():
+        return False
+    try:
+        return NetchatDmClient().send_dm(recipient=recipient, message=message)
+    except NetchatNonRetryableError as exc:
+        logger.warning("NetChat DM skipped (non-retryable): %s", exc)
+        return False
+
+
+def _classify_notification(notification) -> tuple[str | None, str]:
+    data = notification.data or {}
+    activity = data.get("issue_activity") or {}
+
+    if notification.sender == "in_app:issue_activities:mentioned":
+        return "mention", ""
+
+    if (
+        activity.get("field") == "assignees"
+        and activity.get("new_identifier")
+        and str(activity.get("new_identifier")) == str(notification.receiver_id)
+    ):
+        return "assign", ""
+
+    if activity.get("field") == "comment" and activity.get("verb") == "created":
+        comment_text = str(activity.get("issue_comment") or "")
+        return "comment", comment_text
+
+    return None, ""
+
+
+def _resolve_issue_url(issue_data: dict, workspace_slug: str) -> str:
+    base_url = (getattr(settings, "WEB_URL", None) or getattr(settings, "APP_BASE_URL", None) or "").strip().rstrip("/")
+    identifier = issue_data.get("identifier")
+    sequence_id = issue_data.get("sequence_id")
+    if not base_url or not workspace_slug or not identifier or sequence_id is None:
+        return ""
+    return f"{base_url}/{workspace_slug}/browse/{identifier}-{sequence_id}/"
+
+
+def dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id) -> None:
+    if not is_netchat_enabled() or not bulk_notifications:
+        return
+
+    try:
+        deduped: dict[tuple[str, str], dict] = {}
+        user_ids: set[str] = set()
+        if actor_id:
+            user_ids.add(str(actor_id))
+
+        for notification in bulk_notifications:
+            receiver_id = getattr(notification, "receiver_id", None)
+            if not receiver_id:
+                continue
+            receiver_str = str(receiver_id)
+            if actor_id and receiver_str == str(actor_id):
+                continue
+
+            event_kind, comment_text = _classify_notification(notification)
+            if not event_kind:
+                continue
+
+            entity_str = str(getattr(notification, "entity_identifier", "") or "")
+            key = (receiver_str, entity_str)
+            data = notification.data or {}
+            issue_data = data.get("issue") or {}
+            workspace_slug = str(issue_data.get("workspace_slug") or getattr(notification.workspace, "slug", "") or "")
+
+            existing = deduped.get(key)
+            if existing is None or _EVENT_PRIORITY[event_kind] > _EVENT_PRIORITY[existing["event_kind"]]:
+                resolved_comment = comment_text or (existing["comment_text"] if existing else "")
+                deduped[key] = {
+                    "receiver_id": receiver_str,
+                    "event_kind": event_kind,
+                    "comment_text": resolved_comment,
+                    "issue_data": issue_data,
+                    "workspace_slug": workspace_slug,
+                }
+                user_ids.add(receiver_str)
+            elif comment_text and not existing["comment_text"]:
+                existing["comment_text"] = comment_text
+
+        if not deduped:
+            return
+
+        users_by_id = {
+            str(u.id): u
+            for u in User.objects.filter(id__in=user_ids).only("id", "email", "first_name", "display_name")
+        }
+        actor = users_by_id.get(str(actor_id)) if actor_id else None
+        actor_name = (
+            (actor.first_name or actor.display_name or actor.email)
+            if actor
+            else "Một thành viên"
+        )
+
+        for item in deduped.values():
+            receiver = users_by_id.get(item["receiver_id"])
+            if not receiver or not receiver.email:
+                continue
+            issue_data = item["issue_data"]
+            identifier = str(issue_data.get("identifier") or "")
+            sequence_id = issue_data.get("sequence_id")
+            issue_key = f"{identifier}-{sequence_id}" if identifier and sequence_id is not None else identifier
+            issue_name = str(issue_data.get("name") or "")
+            issue_url = _resolve_issue_url(issue_data, item["workspace_slug"])
+
+            message = build_issue_dm_message(
+                event_kind=item["event_kind"],
+                actor_name=actor_name,
+                issue_key=issue_key,
+                issue_name=issue_name,
+                comment_text=item["comment_text"],
+                issue_url=issue_url,
+            )
+            send_netchat_dm_task.delay(receiver.email, message)
+    except Exception:
+        logger.warning("Failed to dispatch issue notifications to NetChat", exc_info=True)

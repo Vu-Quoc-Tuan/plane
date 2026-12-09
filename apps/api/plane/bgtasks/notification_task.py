@@ -10,6 +10,7 @@ from uuid import UUID
 
 # Module imports
 from plane.app.permissions import issue_hidden_from_guest_user
+from plane.bgtasks.netchat_task import dispatch_issue_notifications_to_netchat
 from plane.utils.exception_logger import log_exception
 from plane.utils.sync_state import bump_user_notif
 from plane.db.models import (
@@ -677,6 +678,7 @@ def notifications(
             # Bulk create notifications
             Notification.objects.bulk_create(bulk_notifications, batch_size=100)
             bump_user_notif([n.receiver_id for n in bulk_notifications])
+            dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id)
             EmailNotificationLog.objects.bulk_create(bulk_email_logs, batch_size=100, ignore_conflicts=True)
         return
     except Exception as e:
