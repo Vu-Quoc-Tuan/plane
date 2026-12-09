@@ -86,8 +86,11 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
    * @param projectId
    */
   fetchParentStats = async (workspaceSlug: string, projectId?: string) => {
-    if (projectId) {
+    if (!projectId) return;
+    try {
       await this.rootIssueStore.rootStore.projectRoot.project.fetchProjectDetails(workspaceSlug, projectId);
+    } catch {
+      // Non-critical background stats refresh; avoid unhandled rejections from fire-and-forget callers.
     }
   };
 

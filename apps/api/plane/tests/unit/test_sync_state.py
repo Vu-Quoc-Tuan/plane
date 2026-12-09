@@ -11,12 +11,12 @@ import pytest
 from django.http import HttpResponse
 from django.test import RequestFactory
 from django.urls import reverse
+from django_redis import get_redis_connection
 from rest_framework import status
 from rest_framework.test import APIClient
 
 from plane.db.models import Project, User
 from plane.middleware.sync_state import SyncStateMiddleware
-from plane.settings.redis import redis_instance
 from plane.tests.factories import UserFactory
 from plane.utils.sync_state import (
     bump_sync_keys,
@@ -140,7 +140,7 @@ class TestSyncStateMiddleware:
             mock_bump.assert_called_once_with([user_notif_key(str(uid))])
 
     def test_bump_sync_keys_fail_open_when_redis_errors(self):
-        with patch("plane.utils.sync_state.redis_instance", side_effect=RuntimeError("redis down")):
+        with patch("plane.utils.sync_state._get_redis", side_effect=RuntimeError("redis down")):
             bump_sync_keys(["sync:ws:team-a:meta"])
 
 
@@ -148,7 +148,7 @@ class TestSyncStateMiddleware:
 @pytest.mark.django_db
 class TestWorkspaceSyncStateEndpoint:
     def _clear_keys(self, *keys):
-        redis_instance().delete(*keys)
+        get_redis_connection("default").delete(*keys)
 
     def test_permissions_and_invalid_uuids(self, workspace, create_user):
         url = reverse("workspace-sync-state", kwargs={"slug": workspace.slug})

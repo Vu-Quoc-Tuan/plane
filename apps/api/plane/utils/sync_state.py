@@ -9,8 +9,9 @@ import re
 import uuid
 from typing import Iterable
 
+from django_redis import get_redis_connection
+
 from plane.db.models import User
-from plane.settings.redis import redis_instance
 
 logger = logging.getLogger(__name__)
 
@@ -63,12 +64,16 @@ def _normalize_uuid(value: str | None) -> str | None:
         return None
 
 
+def _get_redis():
+    return get_redis_connection("default")
+
+
 def bump_sync_keys(keys: Iterable[str]) -> None:
     unique_keys = list(dict.fromkeys(k for k in keys if k))
     if not unique_keys:
         return
     try:
-        ri = redis_instance()
+        ri = _get_redis()
         pipe = ri.pipeline(transaction=False)
         for key in unique_keys:
             pipe.incr(key)
@@ -159,7 +164,7 @@ def get_sync_state(
         items.append(("issue", issue_key(normalized_iid)))
 
     try:
-        ri = redis_instance()
+        ri = _get_redis()
         values = ri.mget([redis_key for _, redis_key in items])
     except Exception:
         logger.warning("Failed to read sync-state from Redis", exc_info=True)

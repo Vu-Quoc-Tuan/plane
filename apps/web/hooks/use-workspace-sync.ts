@@ -70,19 +70,20 @@ export function useWorkspaceSync() {
   const browseIssueId = workItemParam
     ? rootStore?.issue?.issueDetail?.issue?.getIssueIdByIdentifier(workItemParam)
     : undefined;
-  const browseIssueProjectId = browseIssueId
-    ? (rootStore?.issue?.issueDetail?.issue?.getIssueById(browseIssueId)?.project_id ?? undefined)
-    : undefined;
   const activeIssueId = peekIssue?.issueId ?? routeIssueId ?? browseIssueId;
-  const activeIssueProjectId = peekIssue?.projectId ?? projectId ?? browseIssueProjectId;
 
   const prevStampsRef = useRef<Partial<TWorkspaceSyncState>>({});
   const scopeRef = useRef<{ workspaceSlug?: string; projectId?: string; activeIssueId?: string }>({});
+  const scopeEpochRef = useRef(0);
   const pendingBucketsRef = useRef<Set<TSyncBucket>>(new Set());
+  const pendingRepollRef = useRef(false);
+  const isActiveRef = useRef(false);
   const pointerDownRef = useRef(false);
   const inFlightRef = useRef(false);
   const lastPollAtRef = useRef(0);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pollSyncStateRef = useRef<(options?: { queueIfBusy?: boolean }) => Promise<void>>(async () => {});
+  const scheduleDeferredFlushRef = useRef<() => void>(() => {});
 
   const isUserInteracting = useCallback(() => {
     if (pointerDownRef.current) return true;
@@ -178,60 +179,88 @@ export function useWorkspaceSync() {
     }, INTERACTION_FLUSH_DELAY_MS);
   }, [flushPendingBuckets]);
 
-  const pollSyncState = useCallback(async () => {
-    if (!rootStore || !workspaceSlug) return;
-    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    if (inFlightRef.current) return;
-
-    inFlightRef.current = true;
-    lastPollAtRef.current = Date.now();
-    try {
-      const currentPeek = rootStore.issue.issueDetail.peekIssue;
-      const currentBrowseIssueId = workItemParam
-        ? rootStore.issue.issueDetail.issue.getIssueIdByIdentifier(workItemParam)
-        : undefined;
-      const issueParam = currentPeek?.issueId ?? routeIssueId ?? currentBrowseIssueId;
-      const nextStamps = await workspaceService.getSyncState(workspaceSlug, {
-        ...(projectId ? { project_id: projectId } : {}),
-        ...(issueParam ? { issue_id: issueParam } : {}),
-      });
-
-      const prevStamps = prevStampsRef.current;
-      const buckets: TSyncBucket[] = ["ws_meta", "user_notif", "proj_issues", "proj_meta", "issue"];
-      for (const bucket of buckets) {
-        const nextVal = nextStamps[bucket];
-        if (typeof nextVal !== "number") continue;
-        const prevVal = prevStamps[bucket];
-        if (prevVal === undefined) {
-          prevStamps[bucket] = nextVal;
-          continue;
+  const pollSyncState = useCallback(
+    async (options?: { queueIfBusy?: boolean }) => {
+      if (!rootStore || !workspaceSlug) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      if (inFlightRef.current) {
+        if (options?.queueIfBusy) {
+          pendingRepollRef.current = true;
         }
-        if (nextVal > prevVal) {
-          prevStamps[bucket] = nextVal;
-          pendingBucketsRef.current.add(bucket);
-        }
+        return;
       }
 
-      if (pendingBucketsRef.current.size > 0) {
-        await flushPendingBuckets();
+      const requestEpoch = scopeEpochRef.current;
+      inFlightRef.current = true;
+      lastPollAtRef.current = Date.now();
+      try {
+        const currentPeek = rootStore.issue.issueDetail.peekIssue;
+        const currentBrowseIssueId = workItemParam
+          ? rootStore.issue.issueDetail.issue.getIssueIdByIdentifier(workItemParam)
+          : undefined;
+        const issueParam = currentPeek?.issueId ?? routeIssueId ?? currentBrowseIssueId;
+        const nextStamps = await workspaceService.getSyncState(workspaceSlug, {
+          ...(projectId ? { project_id: projectId } : {}),
+          ...(issueParam ? { issue_id: issueParam } : {}),
+        });
+
+        // Drop stale responses if workspace/project/issue scope changed or hook unmounted mid-request.
+        if (requestEpoch !== scopeEpochRef.current || !isActiveRef.current) {
+          return;
+        }
+
+        const prevStamps = prevStampsRef.current;
+        const buckets: TSyncBucket[] = ["ws_meta", "user_notif", "proj_issues", "proj_meta", "issue"];
+        for (const bucket of buckets) {
+          const nextVal = nextStamps[bucket];
+          if (typeof nextVal !== "number") continue;
+          const prevVal = prevStamps[bucket];
+          if (prevVal === undefined) {
+            prevStamps[bucket] = nextVal;
+            continue;
+          }
+          if (nextVal > prevVal) {
+            prevStamps[bucket] = nextVal;
+            pendingBucketsRef.current.add(bucket);
+          }
+        }
+
+        if (pendingBucketsRef.current.size > 0) {
+          await flushPendingBuckets();
+        }
+      } catch {
+        // Background sync fails silently and retries on next interval.
+      } finally {
+        inFlightRef.current = false;
+        if (pendingRepollRef.current && isActiveRef.current) {
+          pendingRepollRef.current = false;
+          void pollSyncStateRef.current();
+        }
       }
-    } catch {
-      // Background sync fails silently and retries on next interval.
-    } finally {
-      inFlightRef.current = false;
-    }
-  }, [flushPendingBuckets, projectId, rootStore, routeIssueId, workItemParam, workspaceSlug]);
+    },
+    [flushPendingBuckets, projectId, rootStore, routeIssueId, workItemParam, workspaceSlug]
+  );
+
+  useEffect(() => {
+    pollSyncStateRef.current = pollSyncState;
+    scheduleDeferredFlushRef.current = scheduleDeferredFlush;
+  }, [pollSyncState, scheduleDeferredFlush]);
 
   // Reset baselines only for the scope keys that actually changed, and immediately capture
   // a baseline for newly entered project/issue scopes so subsequent edits aren't missed.
   useEffect(() => {
     const prevScope = scopeRef.current;
-    const sameWorkspace = prevScope.workspaceSlug === workspaceSlug && Boolean(workspaceSlug);
+    const workspaceChanged = prevScope.workspaceSlug !== workspaceSlug;
+    const sameWorkspace = !workspaceChanged && Boolean(workspaceSlug);
     const projectChanged = Boolean(projectId) && prevScope.projectId !== projectId;
     const issueChanged = Boolean(activeIssueId) && prevScope.activeIssueId !== activeIssueId;
 
-    if (prevScope.workspaceSlug !== workspaceSlug) {
+    if (workspaceChanged || prevScope.projectId !== projectId || prevScope.activeIssueId !== activeIssueId) {
+      scopeEpochRef.current += 1;
+    }
+
+    if (workspaceChanged) {
       prevStampsRef.current = {};
       pendingBucketsRef.current.clear();
     } else {
@@ -249,31 +278,32 @@ export function useWorkspaceSync() {
     scopeRef.current = { workspaceSlug, projectId, activeIssueId };
 
     if (sameWorkspace && (projectChanged || issueChanged)) {
-      void pollSyncState();
+      void pollSyncStateRef.current({ queueIfBusy: true });
     }
-  }, [activeIssueId, activeIssueProjectId, pollSyncState, projectId, workspaceSlug]);
+  }, [activeIssueId, projectId, workspaceSlug]);
 
   useEffect(() => {
     if (!rootStore || !workspaceSlug) return;
 
     let pollTimer: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
+    isActiveRef.current = true;
 
     const scheduleNext = () => {
       if (cancelled) return;
       if (pollTimer) clearTimeout(pollTimer);
       const delay = BASE_POLL_INTERVAL_MS + Math.floor(Math.random() * JITTER_MS);
       pollTimer = setTimeout(() => {
-        void pollSyncState().finally(scheduleNext);
+        void pollSyncStateRef.current().finally(scheduleNext);
       }, delay);
     };
 
-    void pollSyncState().finally(scheduleNext);
+    void pollSyncStateRef.current().finally(scheduleNext);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState !== "visible") return;
       if (Date.now() - lastPollAtRef.current < VISIBILITY_THROTTLE_MS) return;
-      void pollSyncState();
+      void pollSyncStateRef.current();
     };
 
     const handlePointerDown = () => {
@@ -282,11 +312,11 @@ export function useWorkspaceSync() {
 
     const handlePointerUp = () => {
       pointerDownRef.current = false;
-      scheduleDeferredFlush();
+      scheduleDeferredFlushRef.current();
     };
 
     const handleFocusOut = () => {
-      scheduleDeferredFlush();
+      scheduleDeferredFlushRef.current();
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -297,6 +327,8 @@ export function useWorkspaceSync() {
 
     return () => {
       cancelled = true;
+      isActiveRef.current = false;
+      pendingRepollRef.current = false;
       if (pollTimer) clearTimeout(pollTimer);
       if (flushTimerRef.current) {
         clearTimeout(flushTimerRef.current);
@@ -308,5 +340,5 @@ export function useWorkspaceSync() {
       window.removeEventListener("pointercancel", handlePointerUp, true);
       document.removeEventListener("focusout", handleFocusOut, true);
     };
-  }, [pollSyncState, rootStore, scheduleDeferredFlush, workspaceSlug]);
+  }, [rootStore, workspaceSlug]);
 }

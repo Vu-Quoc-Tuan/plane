@@ -9,11 +9,11 @@ from unittest.mock import patch
 
 import pytest
 import requests
+from django_redis import get_redis_connection
 
 from plane.bgtasks.netchat_task import dispatch_issue_notifications_to_netchat, send_netchat_dm_task
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import Notification, Project, WorkspaceMemberInvite
-from plane.settings.redis import redis_instance
 from plane.tests.factories import UserFactory
 from plane.utils.netchat import NetchatDmClient, NetchatNonRetryableError, NetchatRetryableError
 
@@ -45,7 +45,7 @@ def netchat_settings(settings):
 
 @pytest.fixture(autouse=True)
 def _clean_netchat_redis():
-    ri = redis_instance()
+    ri = get_redis_connection("default")
     keys = ri.keys("netchat:*")
     if keys:
         ri.delete(*keys)
@@ -129,7 +129,7 @@ class TestNetchatDmClient:
 
     def test_stale_dm_404_refreshes_cache_once_and_does_not_loop(self, netchat_settings):
         client = NetchatDmClient()
-        ri = redis_instance()
+        ri = get_redis_connection("default")
         ri.set(client._bot_cache_key(), "bot-1")
         ri.set(client._user_cache_key("alice@viettel.vn"), "user-1")
         ri.set(client._dm_cache_key("bot-1", "user-1"), "stale-dm")
@@ -175,7 +175,7 @@ class TestNetchatDmClient:
     @pytest.mark.parametrize("status_code", [401, 403, 429])
     def test_non_retryable_status_evicts_on_401_and_skips_task_retry(self, netchat_settings, status_code):
         client = NetchatDmClient()
-        ri = redis_instance()
+        ri = get_redis_connection("default")
         ri.set(client._bot_cache_key(), "cached-bot")
         ri.set(client._user_cache_key("alice@viettel.vn"), "user-1")
         ri.set(client._dm_cache_key("cached-bot", "user-1"), "dm-1")
@@ -194,7 +194,7 @@ class TestNetchatDmClient:
 
     def test_retryable_errors_raise_retryable_exception(self, netchat_settings):
         client = NetchatDmClient()
-        ri = redis_instance()
+        ri = get_redis_connection("default")
         ri.set(client._bot_cache_key(), "bot-1")
         ri.set(client._user_cache_key("alice@viettel.vn"), "user-1")
         ri.set(client._dm_cache_key("bot-1", "user-1"), "dm-1")

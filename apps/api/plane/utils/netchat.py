@@ -10,8 +10,7 @@ from urllib.parse import quote
 
 import requests
 from django.conf import settings
-
-from plane.settings.redis import redis_instance
+from django_redis import get_redis_connection
 
 logger = logging.getLogger("plane.worker")
 
@@ -40,9 +39,13 @@ def _token_fingerprint(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
 
 
+def _get_redis():
+    return get_redis_connection("default")
+
+
 def _cache_get(key: str) -> str | None:
     try:
-        val = redis_instance().get(key)
+        val = _get_redis().get(key)
         if val is None:
             return None
         return val.decode("utf-8") if isinstance(val, bytes) else str(val)
@@ -53,7 +56,7 @@ def _cache_get(key: str) -> str | None:
 
 def _cache_set(key: str, value: str, ttl: int) -> None:
     try:
-        redis_instance().setex(key, ttl, value)
+        _get_redis().setex(key, ttl, value)
     except Exception:
         logger.warning("NetChat Redis write failed for key=%s", key, exc_info=True)
 
@@ -63,7 +66,7 @@ def _cache_delete(*keys: str) -> None:
     if not non_empty:
         return
     try:
-        redis_instance().delete(*non_empty)
+        _get_redis().delete(*non_empty)
     except Exception:
         logger.warning("NetChat Redis delete failed for keys=%s", non_empty, exc_info=True)
 
