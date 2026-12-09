@@ -3,12 +3,11 @@
 # See the LICENSE file for details.
 
 """
-Invitations addressed to an account's email can be listed and accepted without
-the emailed invite token only once that email is verified. The emailed token
-still admits the matching account into the workspace it was issued for.
-
-An instance without SMTP cannot verify an email, so there the invitee joins
-with the invite link the admin shares; the email match alone never claims it.
+Invitations addressed to an authenticated account's email can be listed and
+accepted without requiring email verification or SMTP, while accounts without
+an email cannot list or accept invitations. The emailed token still admits the
+matching account into the workspace it was issued for, and password resets still
+mark the email verified.
 """
 
 import pytest
@@ -19,7 +18,7 @@ from rest_framework.test import APIClient
 
 from plane.authentication.utils.workspace_project_join import process_workspace_project_invitations
 from plane.authentication.views.app.password_management import generate_password_token
-from plane.db.models import Project, ProjectMember, ProjectMemberInvite, WorkspaceMember, WorkspaceMemberInvite
+from plane.db.models import Project, ProjectMember, ProjectMemberInvite, User, WorkspaceMember, WorkspaceMemberInvite
 from plane.tests.factories import UserFactory
 
 INVITEE_EMAIL = "invitee@plane.so"
@@ -57,9 +56,28 @@ def _is_member(workspace, user):
 @pytest.mark.contract
 @pytest.mark.django_db
 class TestWorkspaceInvitationVerifiedEmail:
-    def test_unverified_account_cannot_list_or_accept(self, workspace, invite, smtp):
-        smtp(True)
-        user, client = _invitee(is_email_verified=False)
+    @pytest.mark.parametrize("is_email_verified", [False, True])
+    @pytest.mark.parametrize("smtp_configured", [True, False])
+    def test_account_with_email_can_list_and_accept_without_token(
+        self, workspace, invite, smtp, is_email_verified, smtp_configured
+    ):
+        smtp(smtp_configured)
+        user, client = _invitee(is_email_verified=is_email_verified)
+        url = reverse("user-workspace-invitations")
+
+        list_response = client.get(url)
+        accept_response = client.post(url, {"invitations": [str(invite.id)]}, format="json")
+
+        assert list_response.status_code == status.HTTP_200_OK
+        assert [str(item["id"]) for item in list_response.data] == [str(invite.id)]
+        assert accept_response.status_code == status.HTTP_204_NO_CONTENT
+        assert _is_member(workspace, user)
+        assert not WorkspaceMemberInvite.objects.filter(pk=invite.pk).exists()
+
+    def test_account_without_email_cannot_list_or_accept(self, workspace, invite):
+        user = User.objects.create(username="no-email-user", email="", is_email_verified=False)
+        client = APIClient()
+        client.force_authenticate(user=user)
         url = reverse("user-workspace-invitations")
 
         list_response = client.get(url)
@@ -67,34 +85,8 @@ class TestWorkspaceInvitationVerifiedEmail:
 
         assert list_response.status_code == status.HTTP_200_OK
         assert list_response.data == []
-        assert accept_response.status_code == status.HTTP_403_FORBIDDEN
+        assert accept_response.status_code == status.HTTP_400_BAD_REQUEST
         assert not _is_member(workspace, user)
-        assert WorkspaceMemberInvite.objects.filter(pk=invite.pk).exists()
-
-    def test_unverified_account_cannot_list_or_accept_without_smtp(self, workspace, invite, smtp):
-        smtp(False)
-        user, client = _invitee(is_email_verified=False)
-        url = reverse("user-workspace-invitations")
-
-        list_response = client.get(url)
-        accept_response = client.post(url, {"invitations": [str(invite.id)]}, format="json")
-
-        assert list_response.data == []
-        assert accept_response.status_code == status.HTTP_403_FORBIDDEN
-        assert not _is_member(workspace, user)
-
-    @pytest.mark.parametrize("smtp_configured", [True, False])
-    def test_verified_account_can_list_and_accept(self, workspace, invite, smtp, smtp_configured):
-        smtp(smtp_configured)
-        user, client = _invitee(is_email_verified=True)
-        url = reverse("user-workspace-invitations")
-
-        list_response = client.get(url)
-        accept_response = client.post(url, {"invitations": [str(invite.id)]}, format="json")
-
-        assert [str(item["id"]) for item in list_response.data] == [str(invite.id)]
-        assert accept_response.status_code == status.HTTP_204_NO_CONTENT
-        assert _is_member(workspace, user)
 
     @pytest.mark.parametrize("smtp_configured", [True, False])
     def test_emailed_token_admits_unverified_account_and_leaves_it_unverified(
@@ -111,28 +103,17 @@ class TestWorkspaceInvitationVerifiedEmail:
         user.refresh_from_db()
         assert user.is_email_verified is False
 
-    def test_accepted_invites_are_applied_on_sign_in_only_for_a_verified_email(self, workspace, invite, smtp):
-        smtp(True)
-        WorkspaceMemberInvite.objects.filter(pk=invite.pk).update(accepted=True)
-        user, _ = _invitee(is_email_verified=False)
-
-        process_workspace_project_invitations(user=user)
-        assert not _is_member(workspace, user)
-
-        user.is_email_verified = True
-        process_workspace_project_invitations(user=user)
-        assert _is_member(workspace, user)
-
-    def test_accepted_invites_are_not_applied_on_sign_in_for_an_unverified_email_without_smtp(
-        self, workspace, invite, smtp
+    @pytest.mark.parametrize("smtp_configured", [True, False])
+    def test_accepted_invites_are_applied_on_sign_in_for_unverified_email(
+        self, workspace, invite, smtp, smtp_configured
     ):
-        smtp(False)
+        smtp(smtp_configured)
         WorkspaceMemberInvite.objects.filter(pk=invite.pk).update(accepted=True)
         user, _ = _invitee(is_email_verified=False)
 
         process_workspace_project_invitations(user=user)
 
-        assert not _is_member(workspace, user)
+        assert _is_member(workspace, user)
 
     def test_accepted_project_invite_is_applied_on_sign_in(self, workspace):
         # ProjectJoinEndpoint keeps the invite row after it is accepted, so the next sign-in meets it

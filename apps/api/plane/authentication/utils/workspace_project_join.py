@@ -12,20 +12,10 @@ from plane.db.models import (
 from plane.utils.cache import invalidate_cache_directly
 
 
-def can_claim_invites_by_email(user):
-    """Whether the invites addressed to the user's email can be claimed without the emailed invite token.
-
-    Only a verified email can. An instance without SMTP cannot verify one, so there the
-    invitee joins with the invite link (and its token) that the admin shares.
-    """
-    return user.is_email_verified
-
-
 def process_workspace_project_invitations(user):
     """This function takes in User and adds him to all workspace and projects that the user has accepted invited of"""
 
-    # Applied on sign-in without the emailed invite token
-    if not can_claim_invites_by_email(user):
+    if not user or not user.email:
         return
 
     # Check if user has any accepted invites for workspace and add them to workspace
