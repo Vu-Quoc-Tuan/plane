@@ -16,7 +16,12 @@ import type { IIssueDetail } from "./root.store";
 
 export interface IIssueStoreActions {
   // actions
-  fetchIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<TIssue>;
+  fetchIssue: (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    options?: { silent?: boolean }
+  ) => Promise<TIssue>;
   updateIssue: (workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>) => Promise<void>;
   removeIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<void>;
   archiveIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<void>;
@@ -84,59 +89,79 @@ export class IssueStore implements IIssueStore {
   });
 
   // actions
-  fetchIssue = async (workspaceSlug: string, projectId: string, issueId: string) => {
+  fetchIssue = async (workspaceSlug: string, projectId: string, issueId: string, options?: { silent?: boolean }) => {
     const query = {
       expand: "issue_reactions,issue_attachments,issue_link,parent",
     };
 
-    this.fetchingIssueDetails = issueId;
-    const issue = await this.issueService.retrieve(workspaceSlug, projectId, issueId, query);
-
-    if (!issue) throw new Error("Work item not found");
-
-    const issuePayload = this.addIssueToStore(issue);
-
-    this.rootIssueDetailStore.rootIssueStore.issues.addIssue([issuePayload]);
-
-    // store handlers from issue detail
-    // parent
-    if (issue && issue?.parent && issue?.parent?.id && issue?.parent?.project_id) {
-      this.issueService.retrieve(workspaceSlug, issue.parent.project_id, issue?.parent?.id).then((res) => {
-        this.rootIssueDetailStore.rootIssueStore.issues.addIssue([res]);
-      });
+    if (!options?.silent) {
+      this.fetchingIssueDetails = issueId;
     }
-    // assignees
-    // labels
-    // state
 
-    // issue reactions
-    if (issue.issue_reactions) this.rootIssueDetailStore.addReactions(issueId, issue.issue_reactions);
+    try {
+      const issue = await this.issueService.retrieve(workspaceSlug, projectId, issueId, query);
 
-    // fetch issue links
-    if (issue.issue_link) this.rootIssueDetailStore.addLinks(issueId, issue.issue_link);
+      if (!issue) throw new Error("Work item not found");
 
-    // fetch issue attachments
-    if (issue.issue_attachments) this.rootIssueDetailStore.addAttachments(issueId, issue.issue_attachments);
+      const issuePayload = this.addIssueToStore(issue);
 
-    this.rootIssueDetailStore.addSubscription(issueId, issue.is_subscribed);
+      this.rootIssueDetailStore.rootIssueStore.issues.addIssue([issuePayload]);
 
-    // fetch issue activity
-    this.rootIssueDetailStore.activity.fetchActivities(workspaceSlug, projectId, issueId);
+      // store handlers from issue detail
+      // parent
+      if (issue && issue?.parent && issue?.parent?.id && issue?.parent?.project_id) {
+        this.issueService.retrieve(workspaceSlug, issue.parent.project_id, issue?.parent?.id).then((res) => {
+          this.rootIssueDetailStore.rootIssueStore.issues.addIssue([res]);
+          return res;
+        });
+      }
+      // assignees
+      // labels
+      // state
 
-    // fetch issue comments
-    this.rootIssueDetailStore.comment.fetchComments(workspaceSlug, projectId, issueId);
+      // issue reactions
+      if (issue.issue_reactions) this.rootIssueDetailStore.addReactions(issueId, issue.issue_reactions);
 
-    // fetch sub issues
-    this.rootIssueDetailStore.subIssues.fetchSubIssues(workspaceSlug, projectId, issueId);
+      // fetch issue links
+      if (issue.issue_link) this.rootIssueDetailStore.addLinks(issueId, issue.issue_link);
 
-    // fetch issue relations
-    this.rootIssueDetailStore.relation.fetchRelations(workspaceSlug, projectId, issueId);
+      // fetch issue attachments
+      if (issue.issue_attachments) this.rootIssueDetailStore.addAttachments(issueId, issue.issue_attachments);
 
-    // fetching states
-    // TODO: check if this function is required
-    this.rootIssueDetailStore.rootIssueStore.rootStore.state.fetchProjectStates(workspaceSlug, projectId);
+      this.rootIssueDetailStore.addSubscription(issueId, issue.is_subscribed);
 
-    return issue;
+      // fetch issue activity
+      this.rootIssueDetailStore.activity.fetchActivities(
+        workspaceSlug,
+        projectId,
+        issueId,
+        options?.silent ? "mutate" : undefined
+      );
+
+      // fetch issue comments
+      this.rootIssueDetailStore.comment.fetchComments(
+        workspaceSlug,
+        projectId,
+        issueId,
+        options?.silent ? "mutate" : undefined
+      );
+
+      // fetch sub issues
+      this.rootIssueDetailStore.subIssues.fetchSubIssues(workspaceSlug, projectId, issueId);
+
+      // fetch issue relations
+      this.rootIssueDetailStore.relation.fetchRelations(workspaceSlug, projectId, issueId);
+
+      // fetching states
+      // TODO: check if this function is required
+      this.rootIssueDetailStore.rootIssueStore.rootStore.state.fetchProjectStates(workspaceSlug, projectId);
+
+      return issue;
+    } finally {
+      if (!options?.silent && this.fetchingIssueDetails === issueId) {
+        this.fetchingIssueDetails = undefined;
+      }
+    }
   };
 
   addIssueToStore = (issue: TIssue) => {
@@ -173,7 +198,6 @@ export class IssueStore implements IIssueStore {
     };
 
     this.rootIssueDetailStore.rootIssueStore.issues.addIssue([issuePayload]);
-    this.fetchingIssueDetails = undefined;
 
     return issuePayload;
   };
@@ -288,6 +312,7 @@ export class IssueStore implements IIssueStore {
     if (issue?.parent && issue?.parent?.id && issue?.parent?.project_id) {
       this.issueService.retrieve(workspaceSlug, issue.parent.project_id, issue.parent.id).then((res) => {
         this.rootIssueDetailStore.rootIssueStore.issues.addIssue([res]);
+        return res;
       });
     }
 

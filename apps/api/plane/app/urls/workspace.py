@@ -36,6 +36,7 @@ from plane.app.views import (
     WorkspaceHomePreferenceViewSet,
     WorkspaceStickyViewSet,
     WorkspaceUserPreferenceViewSet,
+    WorkspaceSyncStateEndpoint,
 )
 
 
@@ -256,5 +257,10 @@ urlpatterns = [
         "workspaces/<str:slug>/sidebar-preferences/",
         WorkspaceUserPreferenceViewSet.as_view(),
         name="workspace-user-preference",
+    ),
+    path(
+        "workspaces/<str:slug>/sync-state/",
+        WorkspaceSyncStateEndpoint.as_view(),
+        name="workspace-sync-state",
     ),
 ]

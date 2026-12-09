@@ -56,7 +56,7 @@ export interface IProjectStore {
 
   // fetch actions
   fetchPartialProjects: (workspaceSlug: string) => Promise<TPartialProject[]>;
-  fetchProjects: (workspaceSlug: string) => Promise<TProject[]>;
+  fetchProjects: (workspaceSlug: string, options?: { silent?: boolean }) => Promise<TProject[]>;
   fetchProjectDetails: (workspaceSlug: string, projectId: string) => Promise<TProject>;
   fetchProjectAnalyticsCount: (
     workspaceSlug: string,
@@ -332,25 +332,31 @@ export class ProjectStore implements IProjectStore {
    * @returns Promise<TProject[]>
    *
    */
-  fetchProjects = async (workspaceSlug: string) => {
+  fetchProjects = async (workspaceSlug: string, options?: { silent?: boolean }) => {
     try {
-      if (this.workspaceProjectIds && this.workspaceProjectIds.length > 0) {
-        this.loader = "mutation";
-      } else {
-        this.loader = "init-loader";
+      if (!options?.silent) {
+        if (this.workspaceProjectIds && this.workspaceProjectIds.length > 0) {
+          this.loader = "mutation";
+        } else {
+          this.loader = "init-loader";
+        }
       }
       const projectsResponse = await this.projectService.getProjects(workspaceSlug);
       runInAction(() => {
         projectsResponse.forEach((project) => {
           update(this.projectMap, [project.id], (p) => ({ ...p, ...project }));
         });
-        this.loader = "loaded";
+        if (!options?.silent) {
+          this.loader = "loaded";
+        }
         this.fetchStatus = "complete";
       });
       return projectsResponse;
     } catch (error) {
       console.log("Failed to fetch project from workspace store");
-      this.loader = "loaded";
+      if (!options?.silent) {
+        this.loader = "loaded";
+      }
       throw error;
     }
   };
@@ -607,6 +613,7 @@ export class ProjectStore implements IProjectStore {
           set(this.projectMap, [projectId, "archived_at"], response.archived_at);
           this.rootStore.favorite.removeFavoriteFromStore(projectId);
         });
+        return response;
       })
       .catch((error) => {
         console.log("Failed to archive project from project store");
@@ -627,6 +634,7 @@ export class ProjectStore implements IProjectStore {
         runInAction(() => {
           set(this.projectMap, [projectId, "archived_at"], null);
         });
+        return;
       })
       .catch((error) => {
         console.log("Failed to restore project from project store");

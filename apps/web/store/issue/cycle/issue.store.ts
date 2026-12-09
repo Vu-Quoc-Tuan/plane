@@ -55,7 +55,8 @@ export interface ICycleIssues extends IBaseIssuesStore {
     workspaceSlug: string,
     projectId: string,
     loadType: TLoader,
-    cycleId: string
+    cycleId: string,
+    fetchOptions?: { silent?: boolean }
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -189,14 +190,17 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
     loadType: TLoader,
     options: IssuePaginationOptions,
     cycleId: string,
-    isExistingPaginationOptions: boolean = false
+    isExistingPaginationOptions: boolean = false,
+    fetchOptions?: { silent?: boolean }
   ) => {
     try {
       // set loader and clear store
-      runInAction(() => {
-        this.setLoader(loadType);
-        this.clear(!isExistingPaginationOptions); // clear while fetching from server.
-      });
+      if (!fetchOptions?.silent) {
+        runInAction(() => {
+          this.setLoader(loadType);
+          this.clear(!isExistingPaginationOptions); // clear while fetching from server.
+        });
+      }
 
       // get params from pagination options
       const params = this.issueFilterStore?.getFilterParams(options, cycleId, undefined, undefined, undefined);
@@ -210,7 +214,9 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
       return response;
     } catch (error) {
       // set loader to undefined once errored out
-      this.setLoader(undefined);
+      if (!fetchOptions?.silent) {
+        this.setLoader(undefined);
+      }
       throw error;
     }
   };
@@ -274,10 +280,19 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
     workspaceSlug: string,
     projectId: string,
     loadType: TLoader,
-    cycleId: string
+    cycleId: string,
+    fetchOptions?: { silent?: boolean }
   ) => {
     if (!this.paginationOptions) return;
-    return await this.fetchIssues(workspaceSlug, projectId, loadType, this.paginationOptions, cycleId, true);
+    return await this.fetchIssues(
+      workspaceSlug,
+      projectId,
+      loadType,
+      this.paginationOptions,
+      cycleId,
+      true,
+      fetchOptions
+    );
   };
 
   /**

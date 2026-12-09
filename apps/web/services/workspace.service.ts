@@ -30,6 +30,14 @@ import type {
 // services
 import { APIService } from "@/services/api.service";
 
+export type TWorkspaceSyncState = {
+  ws_meta: number;
+  user_notif: number;
+  proj_issues?: number;
+  proj_meta?: number;
+  issue?: number;
+};
+
 export class WorkspaceService extends APIService {
   constructor() {
     super(API_BASE_URL);
@@ -48,6 +56,17 @@ export class WorkspaceService extends APIService {
       .then((response) => response?.data)
       .catch((error) => {
         throw error?.response;
+      });
+  }
+
+  async getSyncState(
+    workspaceSlug: string,
+    params?: { project_id?: string; issue_id?: string }
+  ): Promise<TWorkspaceSyncState> {
+    return this.get(`/api/workspaces/${workspaceSlug}/sync-state/`, { params })
+      .then((response) => response?.data)
+      .catch((error) => {
+        throw error?.response?.data;
       });
   }
 

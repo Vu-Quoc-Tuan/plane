@@ -9,6 +9,12 @@ import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import { create } from "axios";
 import { normalizeAPIRequestURL } from "@plane/services";
 
+let lastLocalMutationAt = 0;
+
+export const getLastLocalMutationAt = () => lastLocalMutationAt;
+
+const MUTATION_METHODS = new Set(["post", "put", "patch", "delete"]);
+
 export abstract class APIService {
   protected baseURL: string;
   private axiosInstance: AxiosInstance;
@@ -38,7 +44,13 @@ export abstract class APIService {
     });
 
     this.axiosInstance.interceptors.response.use(
-      (response) => response,
+      (response) => {
+        const method = response.config?.method?.toLowerCase();
+        if (method && MUTATION_METHODS.has(method)) {
+          lastLocalMutationAt = Date.now();
+        }
+        return response;
+      },
       (error) => {
         if (error.response && error.response.status === 401) {
           const currentPath = window.location.pathname;

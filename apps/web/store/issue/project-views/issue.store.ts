@@ -35,7 +35,8 @@ export interface IProjectViewIssues extends IBaseIssuesStore {
     workspaceSlug: string,
     projectId: string,
     viewId: string,
-    loadType: TLoader
+    loadType: TLoader,
+    fetchOptions?: { silent?: boolean }
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -94,14 +95,17 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
     viewId: string,
     loadType: TLoader,
     options: IssuePaginationOptions,
-    isExistingPaginationOptions: boolean = false
+    isExistingPaginationOptions: boolean = false,
+    fetchOptions?: { silent?: boolean }
   ) => {
     try {
       // set loader and clear store
-      runInAction(() => {
-        this.setLoader(loadType);
-        this.clear(!isExistingPaginationOptions); // clear while fetching from server.
-      });
+      if (!fetchOptions?.silent) {
+        runInAction(() => {
+          this.setLoader(loadType);
+          this.clear(!isExistingPaginationOptions); // clear while fetching from server.
+        });
+      }
 
       // get params from pagination options
       const params = this.issueFilterStore?.getFilterParams(options, viewId, undefined, undefined, undefined);
@@ -115,7 +119,9 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
       return response;
     } catch (error) {
       // set loader to undefined if errored out
-      this.setLoader(undefined);
+      if (!fetchOptions?.silent) {
+        this.setLoader(undefined);
+      }
       throw error;
     }
   };
@@ -177,10 +183,19 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
     workspaceSlug: string,
     projectId: string,
     viewId: string,
-    loadType: TLoader
+    loadType: TLoader,
+    fetchOptions?: { silent?: boolean }
   ) => {
     if (!this.paginationOptions) return;
-    return await this.fetchIssues(workspaceSlug, projectId, viewId, loadType, this.paginationOptions, true);
+    return await this.fetchIssues(
+      workspaceSlug,
+      projectId,
+      viewId,
+      loadType,
+      this.paginationOptions,
+      true,
+      fetchOptions
+    );
   };
 
   // Using aliased names as they cannot be overridden in other stores

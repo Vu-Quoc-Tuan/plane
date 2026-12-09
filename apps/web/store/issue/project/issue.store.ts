@@ -29,12 +29,15 @@ export interface IProjectIssues extends IBaseIssuesStore {
     workspaceSlug: string,
     projectId: string,
     loadType: TLoader,
-    option: IssuePaginationOptions
+    option: IssuePaginationOptions,
+    isExistingPaginationOptions?: boolean,
+    fetchOptions?: { silent?: boolean }
   ) => Promise<TIssuesResponse | undefined>;
   fetchIssuesWithExistingPagination: (
     workspaceSlug: string,
     projectId: string,
-    loadType: TLoader
+    loadType: TLoader,
+    fetchOptions?: { silent?: boolean }
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -83,7 +86,9 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
    * @param projectId
    */
   fetchParentStats = async (workspaceSlug: string, projectId?: string) => {
-    projectId && this.rootIssueStore.rootStore.projectRoot.project.fetchProjectDetails(workspaceSlug, projectId);
+    if (projectId) {
+      await this.rootIssueStore.rootStore.projectRoot.project.fetchProjectDetails(workspaceSlug, projectId);
+    }
   };
 
   /** */
@@ -102,14 +107,17 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
     projectId: string,
     loadType: TLoader = "init-loader",
     options: IssuePaginationOptions,
-    isExistingPaginationOptions: boolean = false
+    isExistingPaginationOptions: boolean = false,
+    fetchOptions?: { silent?: boolean }
   ) => {
     try {
       // set loader and clear store
-      runInAction(() => {
-        this.setLoader(loadType);
-        this.clear(!isExistingPaginationOptions); // clear while fetching from server.
-      });
+      if (!fetchOptions?.silent) {
+        runInAction(() => {
+          this.setLoader(loadType);
+          this.clear(!isExistingPaginationOptions); // clear while fetching from server.
+        });
+      }
 
       // get params from pagination options
       const params = this.issueFilterStore?.getFilterParams(options, projectId, undefined, undefined, undefined);
@@ -123,7 +131,9 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
       return response;
     } catch (error) {
       // set loader to undefined if errored out
-      this.setLoader(undefined);
+      if (!fetchOptions?.silent) {
+        this.setLoader(undefined);
+      }
       throw error;
     }
   };
@@ -178,10 +188,11 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
   fetchIssuesWithExistingPagination = async (
     workspaceSlug: string,
     projectId: string,
-    loadType: TLoader = "mutation"
+    loadType: TLoader = "mutation",
+    fetchOptions?: { silent?: boolean }
   ) => {
     if (!this.paginationOptions) return;
-    return await this.fetchIssues(workspaceSlug, projectId, loadType, this.paginationOptions, true);
+    return await this.fetchIssues(workspaceSlug, projectId, loadType, this.paginationOptions, true, fetchOptions);
   };
 
   /**

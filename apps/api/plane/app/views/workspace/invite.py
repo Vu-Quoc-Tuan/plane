@@ -30,6 +30,7 @@ from plane.bgtasks.workspace_invitation_task import workspace_invitation
 from plane.db.models import User, Workspace, WorkspaceMember, WorkspaceMemberInvite
 from plane.utils.cache import invalidate_cache, invalidate_cache_directly
 from plane.utils.host import base_host
+from plane.utils.sync_state import bump_user_notif_by_emails
 from .. import BaseViewSet
 
 
@@ -129,6 +130,7 @@ class WorkspaceInvitationsViewset(BaseViewSet):
         workspace_invitations = WorkspaceMemberInvite.objects.bulk_create(
             workspace_invitations, batch_size=10, ignore_conflicts=True
         )
+        bump_user_notif_by_emails([inv.email for inv in workspace_invitations])
 
         current_site = base_host(request=request, is_app=True)
 
@@ -175,7 +177,9 @@ class WorkspaceInvitationsViewset(BaseViewSet):
                 {"error": "You cannot remove an invitation with a role higher than yours"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        invited_email = workspace_member_invite.email
         workspace_member_invite.delete()
+        bump_user_notif_by_emails([invited_email])
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
