@@ -13,7 +13,7 @@ from django.core.mail import EmailMultiAlternatives, get_connection
 from django.template.loader import render_to_string
 
 # Module imports
-from plane.bgtasks.netchat_task import send_netchat_dm_task
+from plane.bgtasks.netchat_task import is_netchat_allowed_for_email, send_netchat_dm_task
 from plane.db.models import User, Workspace, WorkspaceMemberInvite
 from plane.license.utils.instance_value import get_email_configuration
 from plane.utils.email import generate_plain_text_from_html
@@ -64,7 +64,7 @@ def workspace_invitation(email, workspace_id, token, current_site, inviter):
         workspace_member_invite.message = text_content
         workspace_member_invite.save()
 
-        if is_netchat_enabled():
+        if is_netchat_enabled() and is_netchat_allowed_for_email(email, "invite"):
             try:
                 inviter_name = user.first_name or user.display_name or user.email
                 send_netchat_dm_task.delay(

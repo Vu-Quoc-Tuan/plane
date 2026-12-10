@@ -187,6 +187,11 @@ export interface IUserEmailNotificationSettings {
   comment: boolean;
   mention: boolean;
   issue_completed: boolean;
+  netchat_enabled?: boolean;
+  netchat_mention?: boolean;
+  netchat_assign?: boolean;
+  netchat_comment?: boolean;
+  netchat_invite?: boolean;
 }
 
 export type TProfileViews = "assigned" | "created" | "subscribed";

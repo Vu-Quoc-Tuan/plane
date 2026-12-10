@@ -309,4 +309,9 @@ def create_user_notification(sender, instance, created, **kwargs):
             comment=True,
             mention=True,
             issue_completed=True,
+            netchat_enabled=True,
+            netchat_mention=True,
+            netchat_assign=True,
+            netchat_comment=True,
+            netchat_invite=True,
         )

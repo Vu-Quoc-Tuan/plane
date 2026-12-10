@@ -31,6 +31,11 @@ export const NotificationsProfileSettingsForm = observer(function NotificationsP
   // form data
   const { control, reset } = useForm<IUserEmailNotificationSettings>({
     defaultValues: {
+      netchat_enabled: true,
+      netchat_mention: true,
+      netchat_assign: true,
+      netchat_comment: true,
+      netchat_invite: true,
       ...data,
     },
   });
@@ -162,6 +167,115 @@ export const NotificationsProfileSettingsForm = observer(function NotificationsP
                   void handleSettingChange("mention", newValue);
                 }}
                 aria-label={t("mentions")}
+              />
+            )}
+          />
+        }
+      />
+      <div className="mt-6 border-t border-subtle-1 pt-4">
+        <h4 className="text-lg font-semibold">{t("netchat_notifications")}</h4>
+        <p className="text-sm text-custom-text-200">{t("netchat_notifications_description")}</p>
+      </div>
+      <SettingsControlItem
+        title={t("netchat_enabled")}
+        description={t("netchat_enabled_description")}
+        control={
+          <Controller
+            control={control}
+            name="netchat_enabled"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value ?? true}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("netchat_enabled", newValue);
+                }}
+                aria-label={t("netchat_enabled")}
+              />
+            )}
+          />
+        }
+      />
+      <SettingsControlItem
+        title={t("netchat_mention")}
+        description={t("netchat_mention_description")}
+        control={
+          <Controller
+            control={control}
+            name="netchat_mention"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value ?? true}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("netchat_mention", newValue);
+                }}
+                aria-label={t("netchat_mention")}
+              />
+            )}
+          />
+        }
+      />
+      <SettingsControlItem
+        title={t("netchat_assign")}
+        description={t("netchat_assign_description")}
+        control={
+          <Controller
+            control={control}
+            name="netchat_assign"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value ?? true}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("netchat_assign", newValue);
+                }}
+                aria-label={t("netchat_assign")}
+              />
+            )}
+          />
+        }
+      />
+      <SettingsControlItem
+        title={t("netchat_comment")}
+        description={t("netchat_comment_description")}
+        control={
+          <Controller
+            control={control}
+            name="netchat_comment"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value ?? true}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("netchat_comment", newValue);
+                }}
+                aria-label={t("netchat_comment")}
+              />
+            )}
+          />
+        }
+      />
+      <SettingsControlItem
+        title={t("netchat_invite")}
+        description={t("netchat_invite_description")}
+        control={
+          <Controller
+            control={control}
+            name="netchat_invite"
+            render={({ field: { value, onChange } }) => (
+              <Switch
+                size="sm"
+                checked={value ?? true}
+                onCheckedChange={(newValue) => {
+                  onChange(newValue);
+                  void handleSettingChange("netchat_invite", newValue);
+                }}
+                aria-label={t("netchat_invite")}
               />
             )}
           />

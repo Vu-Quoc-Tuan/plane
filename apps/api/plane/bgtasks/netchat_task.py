@@ -26,6 +26,50 @@ _EVENT_PRIORITY = {
     "comment": 1,
 }
 
+# Maps a NetChat event kind to the per-user preference field that gates it.
+_EVENT_PREFERENCE_FIELD = {
+    "mention": "netchat_mention",
+    "assign": "netchat_assign",
+    "comment": "netchat_comment",
+    "invite": "netchat_invite",
+}
+
+
+def is_netchat_allowed_for_user(user_id, event_kind: str) -> bool:
+    """Per-user NetChat opt-out. Missing preference row defaults to ON."""
+    if not user_id:
+        return True
+    field = _EVENT_PREFERENCE_FIELD.get(event_kind)
+    if not field:
+        return True
+    try:
+        from plane.db.models import UserNotificationPreference
+
+        pref = UserNotificationPreference.objects.filter(
+            user_id=user_id, workspace__isnull=True, project__isnull=True
+        ).first()
+        if pref is None:
+            return True
+        if not getattr(pref, "netchat_enabled", True):
+            return False
+        return bool(getattr(pref, field, True))
+    except Exception:
+        logger.warning("NetChat preference lookup failed for user=%s", user_id, exc_info=True)
+        return True
+
+
+def is_netchat_allowed_for_email(email: str, event_kind: str) -> bool:
+    """Same check by email (invitees may not be Plane users yet — default ON)."""
+    if not email:
+        return True
+    try:
+        user = User.objects.filter(email__iexact=email.strip()).only("id").first()
+    except Exception:
+        return True
+    if user is None:
+        return True
+    return is_netchat_allowed_for_user(user.id, event_kind)
+
 
 @shared_task(
     bind=True,
@@ -134,6 +178,13 @@ def dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id) -> Non
         for item in deduped.values():
             receiver = users_by_id.get(item["receiver_id"])
             if not receiver or not receiver.email:
+                continue
+            if not is_netchat_allowed_for_user(item["receiver_id"], item["event_kind"]):
+                logger.info(
+                    "NetChat DM skipped (user preference off) for receiver=%s event=%s",
+                    item["receiver_id"],
+                    item["event_kind"],
+                )
                 continue
             issue_data = item["issue_data"]
             identifier = str(issue_data.get("identifier") or "")

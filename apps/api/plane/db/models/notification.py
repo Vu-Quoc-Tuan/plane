@@ -107,6 +107,14 @@ class UserNotificationPreference(BaseModel):
     mention = models.BooleanField(default=True)
     issue_completed = models.BooleanField(default=True)
 
+    # NetChat DM preferences (global scope: workspace/project null).
+    # All default to True; a missing preference row is also treated as ON.
+    netchat_enabled = models.BooleanField(default=True)
+    netchat_mention = models.BooleanField(default=True)
+    netchat_assign = models.BooleanField(default=True)
+    netchat_comment = models.BooleanField(default=True)
+    netchat_invite = models.BooleanField(default=True)
+
     class Meta:
         verbose_name = "UserNotificationPreference"
         verbose_name_plural = "UserNotificationPreferences"

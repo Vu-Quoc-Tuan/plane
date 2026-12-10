@@ -127,6 +127,7 @@ class NetchatDmClient:
         return {
             "Authorization": f"Bearer {self.token}",
             "Content-Type": "application/json",
+            "User-Agent": "Plane-NetChat-Bot/1.0",
         }
 
     def _request(self, method: str, url: str, json_body=None) -> requests.Response:
