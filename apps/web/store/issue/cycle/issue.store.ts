@@ -21,7 +21,7 @@ import type {
 import { getDistributionPathsPostUpdate } from "@plane/utils";
 //local
 import { storage } from "@/lib/local-storage";
-import type { IBaseIssuesStore } from "../helpers/base-issues.store";
+import type { IBaseIssuesStore, TIssueListFetchOptions } from "../helpers/base-issues.store";
 import { BaseIssuesStore } from "../helpers/base-issues.store";
 //
 import type { IIssueRootStore } from "../root.store";
@@ -56,7 +56,7 @@ export interface ICycleIssues extends IBaseIssuesStore {
     projectId: string,
     loadType: TLoader,
     cycleId: string,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -191,7 +191,7 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
     options: IssuePaginationOptions,
     cycleId: string,
     isExistingPaginationOptions: boolean = false,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     try {
       // set loader and clear store
@@ -208,6 +208,8 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
       const response = await this.issueService.getIssues(workspaceSlug, projectId, params, {
         signal: this.controller.signal,
       });
+
+      if (fetchOptions?.shouldApply?.() === false) return;
 
       // after fetching issues, call the base method to process the response further
       this.onfetchIssues(response, options, workspaceSlug, projectId, cycleId, !isExistingPaginationOptions);
@@ -281,7 +283,7 @@ export class CycleIssues extends BaseIssuesStore implements ICycleIssues {
     projectId: string,
     loadType: TLoader,
     cycleId: string,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     if (!this.paginationOptions) return;
     return await this.fetchIssues(

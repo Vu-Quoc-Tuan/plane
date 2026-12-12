@@ -181,6 +181,7 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
       }),
       autoScrollForElements({
         element,
+        getConfiguration: () => ({ maxScrollSpeed: "fast" }),
       })
     );
     // oxlint-disable-next-line eslint-plugin-react-hooks/exhaustive-deps
@@ -281,8 +282,11 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
   return (
     <div
       id={`${groupId}__${sub_group_id}`}
+      style={
+        isDraggingOverColumn ? { backgroundColor: "var(--kanban-col-bg, var(--background-color-layer-1))" } : undefined
+      }
       className={cn(
-        "relative h-full min-h-[120px] transition-all",
+        "relative h-full min-h-[120px] transition-colors",
         { "pt-2": !sub_group_by },
         { "rounded-sm bg-layer-1": isDraggingOverColumn },
         { "vertical-scrollbar scrollbar-md": !sub_group_by && !shouldOverlayBeVisible }
@@ -330,7 +334,10 @@ export const KanbanGroup = observer(function KanbanGroup(props: IKanbanGroup) {
       {enableQuickIssueCreate &&
         !disableIssueCreation &&
         !getIsWorkflowWorkItemCreationDisabled(groupId, sub_group_id) && (
-          <div className="sticky bottom-0 w-full bg-layer-1 pt-1">
+          <div
+            style={{ backgroundColor: "var(--kanban-col-bg, var(--background-color-layer-1))" }}
+            className="sticky bottom-0 w-full bg-layer-1 pt-1"
+          >
             <QuickAddIssueRoot
               layout={EIssueLayoutTypes.KANBAN}
               QuickAddButton={KanbanQuickAddIssueButton}

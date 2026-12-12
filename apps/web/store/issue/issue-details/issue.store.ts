@@ -20,7 +20,7 @@ export interface IIssueStoreActions {
     workspaceSlug: string,
     projectId: string,
     issueId: string,
-    options?: { silent?: boolean }
+    options?: { silent?: boolean; shouldApply?: () => boolean }
   ) => Promise<TIssue>;
   updateIssue: (workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>) => Promise<void>;
   removeIssue: (workspaceSlug: string, projectId: string, issueId: string) => Promise<void>;
@@ -89,7 +89,12 @@ export class IssueStore implements IIssueStore {
   });
 
   // actions
-  fetchIssue = async (workspaceSlug: string, projectId: string, issueId: string, options?: { silent?: boolean }) => {
+  fetchIssue = async (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    options?: { silent?: boolean; shouldApply?: () => boolean }
+  ) => {
     const query = {
       expand: "issue_reactions,issue_attachments,issue_link,parent",
     };
@@ -102,6 +107,7 @@ export class IssueStore implements IIssueStore {
       const issue = await this.issueService.retrieve(workspaceSlug, projectId, issueId, query);
 
       if (!issue) throw new Error("Work item not found");
+      if (options?.shouldApply && !options.shouldApply()) return issue;
 
       const issuePayload = this.addIssueToStore(issue);
 

@@ -11,6 +11,7 @@ import { EmptyStateDetailed } from "@plane/blocks/empty-state";
 // components
 import { PageHead } from "@/components/core/page-title";
 import { ProjectViewLayoutRoot } from "@/components/issues/issue-layouts/roots/project-view-layout-root";
+import { TEAM_WORK_VIEW_ID, TeamWorkLayoutRoot } from "@/components/views/team-work-view";
 // hooks
 import { useProject } from "@/hooks/store/use-project";
 import { useProjectView } from "@/hooks/store/use-project-view";
@@ -25,11 +26,29 @@ function ProjectViewIssuesPage({ params }: Route.ComponentProps) {
   const { fetchViewDetails, getViewById } = useProjectView();
   const { getProjectById } = useProject();
   // derived values
-  const projectView = getViewById(viewId);
+  const isTeamWork = viewId === TEAM_WORK_VIEW_ID;
+  const projectView = isTeamWork ? undefined : getViewById(viewId);
   const project = getProjectById(projectId);
-  const pageTitle = project?.name && projectView?.name ? `${project?.name} - ${projectView?.name}` : undefined;
+  const pageTitle = isTeamWork
+    ? project?.name
+      ? `${project.name} - Team Work`
+      : "Team Work"
+    : project?.name && projectView?.name
+      ? `${project?.name} - ${projectView?.name}`
+      : undefined;
 
-  const { error } = useSWR(`VIEW_DETAILS_${viewId}`, () => fetchViewDetails(workspaceSlug, projectId, viewId));
+  const { error } = useSWR(isTeamWork ? null : `VIEW_DETAILS_${viewId}`, () =>
+    fetchViewDetails(workspaceSlug, projectId, viewId)
+  );
+
+  if (isTeamWork) {
+    return (
+      <>
+        <PageHead title={pageTitle} />
+        <TeamWorkLayoutRoot />
+      </>
+    );
+  }
 
   if (error) {
     return (

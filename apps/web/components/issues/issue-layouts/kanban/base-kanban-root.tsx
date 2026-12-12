@@ -113,6 +113,11 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
   const { enableInlineEditing, enableQuickAdd, enableIssueCreation } = issues?.viewFlags || {};
 
   const scrollableContainerRef = useRef<HTMLDivElement | null>(null);
+  const [scrollableContainer, setScrollableContainer] = useState<HTMLDivElement | null>(null);
+  const setScrollableContainerRef = useCallback((node: HTMLDivElement | null) => {
+    scrollableContainerRef.current = node;
+    setScrollableContainer(node);
+  }, []);
 
   // states
   const [draggedIssueId, setDraggedIssueId] = useState<string | undefined>(undefined);
@@ -142,18 +147,17 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
     [canEditPropertiesBasedOnProject, enableInlineEditing, isEditingAllowed]
   );
 
-  // Enable Auto Scroll for Main Kanban
+  // Enable Auto Scroll for Main Kanban once the inner container mounts past loader/empty states
   useEffect(() => {
-    const element = scrollableContainerRef.current;
-
-    if (!element) return;
+    if (!scrollableContainer) return;
 
     return combine(
       autoScrollForElements({
-        element,
+        element: scrollableContainer,
+        getConfiguration: () => ({ maxScrollSpeed: "fast" }),
       })
     );
-  }, []);
+  }, [scrollableContainer]);
 
   const renderQuickActions: TRenderQuickActions = useCallback(
     ({ issue, parentRef, customActionButton }) => (
@@ -220,7 +224,7 @@ export const BaseKanBanRoot = observer(function BaseKanBanRoot(props: IBaseKanBa
       <IssueLayoutHOC layout={EIssueLayoutTypes.KANBAN}>
         <div
           className={`horizontal-scrollbar relative scrollbar-sm flex h-full w-full ${sub_group_by ? "vertical-scrollbar overflow-y-auto" : "overflow-x-auto overflow-y-hidden"}`}
-          ref={scrollableContainerRef}
+          ref={setScrollableContainerRef}
         >
           <div className="relative h-full w-max min-w-full">
             <div className="h-full w-max">

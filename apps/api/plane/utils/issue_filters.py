@@ -4,12 +4,24 @@
 
 import re
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
+from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.utils import timezone
 
 # The date from pattern
 pattern = re.compile(r"\d+_(weeks|months)$")
+
+
+def get_local_today() -> date:
+    """Return today's calendar date in APP_TIME_ZONE (defaults to Asia/Ho_Chi_Minh)."""
+    tz_name = getattr(settings, "APP_TIME_ZONE", None) or "Asia/Ho_Chi_Minh"
+    try:
+        tz = ZoneInfo(tz_name)
+    except Exception:
+        tz = timezone.get_current_timezone()
+    return timezone.now().astimezone(tz).date()
 
 
 # check the valid uuids
@@ -59,7 +71,16 @@ def date_filter(issue_filter, date_term, queries):
     for query in queries:
         date_query = query.split(";")
         if date_query:
-            if len(date_query) >= 2:
+            if date_query[0] == "today" and len(date_query) >= 2:
+                today = get_local_today()
+                mode = date_query[1]
+                if mode == "exact":
+                    issue_filter[f"{date_term}"] = today
+                elif mode == "after":
+                    issue_filter[f"{date_term}__gte"] = today
+                elif mode == "before":
+                    issue_filter[f"{date_term}__lte"] = today
+            elif len(date_query) >= 2:
                 match = pattern.match(date_query[0])
                 if match:
                     if len(date_query) == 3:

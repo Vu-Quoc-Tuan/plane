@@ -35,7 +35,7 @@ import {
   KanbanCollapsedColumnHoverStyle,
   KanbanCollapsedColumnTrigger,
 } from "./collapsed-column-trigger";
-import { KanBan } from "./default";
+import { getKanbanColumnStyle, KanBan } from "./default";
 import { HeaderGroupByCard } from "./headers/group-by-card";
 import { HeaderSubGroupByCard } from "./headers/sub-group-by-card";
 
@@ -109,6 +109,7 @@ const SubGroupSwimlaneHeader = observer(function SubGroupSwimlaneHeader({
           return (
             <div
               key={`${sub_group_by}_${_list.id}`}
+              style={getKanbanColumnStyle(group_by, _list.color, { withTopAccent: true })}
               className={cn(
                 "flex flex-shrink-0 flex-col rounded-t-lg bg-layer-1",
                 // Collapsed: the cell stretches to the row so all of it is the expand target.
@@ -170,19 +171,27 @@ interface ISubGroupSwimlane extends ISubGroupSwimlaneHeader {
 const SubGroupSwimlaneColumnFooter = observer(function SubGroupSwimlaneColumnFooter({
   collapsedGroups,
   getGroupIssueCount,
+  group_by,
   handleCollapsedGroups,
   list,
   showEmptyGroup,
   sub_group_by,
 }: Pick<
   ISubGroupSwimlaneHeader,
-  "collapsedGroups" | "getGroupIssueCount" | "handleCollapsedGroups" | "list" | "showEmptyGroup" | "sub_group_by"
+  | "collapsedGroups"
+  | "getGroupIssueCount"
+  | "group_by"
+  | "handleCollapsedGroups"
+  | "list"
+  | "showEmptyGroup"
+  | "sub_group_by"
 >) {
   return (
     <Row className="flex w-full items-center gap-4">
       {list.map((_list: IGroupByColumn) => {
         const groupCount = getGroupIssueCount(_list.id, undefined, false) ?? 0;
         if (!visibilitySubGroupByGroupCount(groupCount, showEmptyGroup)) return null;
+        const columnStyle = getKanbanColumnStyle(group_by, _list.color);
         // A collapsed column's cap is one more target for the same expand action as its header and band cells.
         return collapsedGroups?.group_by.includes(_list.id) ? (
           <KanbanCollapsedColumnTrigger
@@ -192,11 +201,13 @@ const SubGroupSwimlaneColumnFooter = observer(function SubGroupSwimlaneColumnFoo
             count={groupCount}
             onExpand={() => handleCollapsedGroups("group_by", _list.id)}
             focusable={false}
+            style={columnStyle}
             className={`h-2 ${KANBAN_SWIMLANE_COLLAPSED_COLUMN_WIDTH} flex-shrink-0 rounded-b-lg bg-layer-1`}
           />
         ) : (
           <div
             key={`kanban_footer_${sub_group_by}_${_list.id}`}
+            style={columnStyle}
             className="h-2 w-[336px] flex-shrink-0 rounded-b-lg bg-layer-1"
           />
         );
@@ -318,6 +329,7 @@ const SubGroupSwimlane = observer(function SubGroupSwimlane(props: ISubGroupSwim
               {isLastSubGroup && !subGroupByVisibilityToggle.showIssues && (
                 <SubGroupSwimlaneColumnFooter
                   collapsedGroups={collapsedGroups}
+                  group_by={group_by}
                   handleCollapsedGroups={handleCollapsedGroups}
                   getGroupIssueCount={getGroupIssueCount}
                   list={groupByColumns}

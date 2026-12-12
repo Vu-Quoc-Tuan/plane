@@ -39,6 +39,13 @@ class AdvanceAnalyticsBaseView(BaseAPIView):
             project_ids=self.request.GET.get("project_ids", None),
         )
 
+    def _issue_guest_filter(self, issue_prefix: str = "") -> Q:
+        return (
+            Q(project__project_projectmember__role__gt=ROLE.GUEST.value)
+            | Q(project__guest_view_all_features=True)
+            | Q(**{f"{issue_prefix}created_by": self.request.user})
+        )
+
 
 class AdvanceAnalyticsEndpoint(AdvanceAnalyticsBaseView):
     def get_filtered_counts(self, queryset: QuerySet) -> Dict[str, int]:
@@ -70,9 +77,7 @@ class AdvanceAnalyticsEndpoint(AdvanceAnalyticsBaseView):
 
         if self.request.GET.get("project_ids", None):
             # project_filters limits the ids to the workspace and the caller's projects
-            projects = Project.objects.filter(
-                **self.filters["project_filters"], project_projectmember__deleted_at__isnull=True
-            )
+            projects = Project.objects.filter(**self.filters["project_filters"])
             members_query = ProjectMember.objects.filter(
                 project_id__in=projects.values("id"), is_active=True, member__is_bot=False
             )
@@ -83,17 +88,19 @@ class AdvanceAnalyticsEndpoint(AdvanceAnalyticsBaseView):
             "total_members": self.get_filtered_counts(members_query.filter(role=ROLE.MEMBER.value)),
             "total_guests": self.get_filtered_counts(members_query.filter(role=ROLE.GUEST.value)),
             "total_projects": self.get_filtered_counts(Project.objects.filter(**self.filters["project_filters"])),
-            "total_work_items": self.get_filtered_counts(Issue.issue_objects.filter(**self.filters["base_filters"])),
+            "total_work_items": self.get_filtered_counts(
+                Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
+            ),
             "total_cycles": self.get_filtered_counts(Cycle.objects.filter(**self.filters["base_filters"])),
             "total_intake": self.get_filtered_counts(
-                Issue.objects.filter(**self.filters["base_filters"]).filter(
+                Issue.objects.filter(self._issue_guest_filter(), **self.filters["base_filters"]).filter(
                     issue_intake__status__in=["-2", "-1", "0", "1", "2"]  # TODO: Add description for reference.
                 )
             ),
         }
 
     def get_work_items_stats(self) -> Dict[str, Dict[str, int]]:
-        base_queryset = Issue.issue_objects.filter(**self.filters["base_filters"])
+        base_queryset = Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
 
         return {
             "total_work_items": self.get_filtered_counts(base_queryset),
@@ -124,7 +131,7 @@ class AdvanceAnalyticsEndpoint(AdvanceAnalyticsBaseView):
 class AdvanceAnalyticsStatsEndpoint(AdvanceAnalyticsBaseView):
     def get_project_issues_stats(self) -> QuerySet:
         # Get the base queryset with workspace and project filters
-        base_queryset = Issue.issue_objects.filter(**self.filters["base_filters"])
+        base_queryset = Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
 
         # Apply date range filter if available
         if self.filters["chart_period_range"]:
@@ -144,7 +151,7 @@ class AdvanceAnalyticsStatsEndpoint(AdvanceAnalyticsBaseView):
         )
 
     def get_work_items_stats(self) -> Dict[str, Dict[str, int]]:
-        base_queryset = Issue.issue_objects.filter(**self.filters["base_filters"])
+        base_queryset = Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
         return (
             base_queryset.values("project_id", "project__name")
             .annotate(
@@ -174,7 +181,7 @@ class AdvanceAnalyticsStatsEndpoint(AdvanceAnalyticsBaseView):
 class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
     def project_chart(self) -> List[Dict[str, Any]]:
         # Get the base queryset with workspace and project filters
-        base_queryset = Issue.issue_objects.filter(**self.filters["base_filters"])
+        base_queryset = Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
         date_filter = {}
 
         # Apply date range filter if available
@@ -189,7 +196,10 @@ class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
         total_cycles = Cycle.objects.filter(**self.filters["base_filters"], **date_filter).count()
         total_modules = Module.objects.filter(**self.filters["base_filters"], **date_filter).count()
         total_intake = Issue.objects.filter(
-            issue_intake__isnull=False, **self.filters["base_filters"], **date_filter
+            self._issue_guest_filter(),
+            issue_intake__isnull=False,
+            **self.filters["base_filters"],
+            **date_filter,
         ).count()
         total_members = WorkspaceMember.objects.filter(
             workspace__slug=self._workspace_slug, is_active=True, **date_filter
@@ -219,7 +229,7 @@ class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
     def work_item_completion_chart(self) -> Dict[str, Any]:
         # Get the base queryset
         queryset = (
-            Issue.issue_objects.filter(**self.filters["base_filters"])
+            Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
             .select_related("workspace", "state", "parent")
             .prefetch_related("assignees", "labels", "issue_module__module", "issue_cycle__cycle")
         )
@@ -296,7 +306,7 @@ class AdvanceAnalyticsChartEndpoint(AdvanceAnalyticsBaseView):
 
         elif type == "custom-work-items":
             queryset = (
-                Issue.issue_objects.filter(**self.filters["base_filters"])
+                Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
                 .select_related("workspace", "state", "parent")
                 .prefetch_related("assignees", "labels", "issue_module__module", "issue_cycle__cycle")
             )

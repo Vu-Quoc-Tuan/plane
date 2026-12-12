@@ -18,6 +18,8 @@ from plane.app.views import (
     ProjectAdvanceAnalyticsEndpoint,
     ProjectAdvanceAnalyticsStatsEndpoint,
     ProjectAdvanceAnalyticsChartEndpoint,
+    WorkspacePMHealthAnalyticsEndpoint,
+    ProjectPMHealthAnalyticsEndpoint,
 )
 
 
@@ -86,5 +88,15 @@ urlpatterns = [
         "workspaces/<str:slug>/projects/<uuid:project_id>/advance-analytics-charts/",
         ProjectAdvanceAnalyticsChartEndpoint.as_view(),
         name="project-advance-analytics-chart",
+    ),
+    path(
+        "workspaces/<str:slug>/pm-health-analytics/",
+        WorkspacePMHealthAnalyticsEndpoint.as_view(),
+        name="workspace-pm-health-analytics",
+    ),
+    path(
+        "workspaces/<str:slug>/projects/<uuid:project_id>/pm-health-analytics/",
+        ProjectPMHealthAnalyticsEndpoint.as_view(),
+        name="project-pm-health-analytics",
     ),
 ]

@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import type { MutableRefObject } from "react";
+import type { CSSProperties, MutableRefObject } from "react";
 import { observer } from "mobx-react";
 import type {
   GroupByColumnTypes,
@@ -41,6 +41,28 @@ import {
 } from "./collapsed-column-trigger";
 import { HeaderGroupByCard } from "./headers/group-by-card";
 import { KanbanGroup } from "./kanban-group";
+
+export function getKanbanColumnStyle(
+  groupBy: TIssueGroupByOptions | null | undefined,
+  color: string | undefined,
+  options?: { withTopAccent?: boolean }
+): CSSProperties | undefined {
+  if ((groupBy !== "state" && groupBy !== "state_detail.group") || !color || !/^#[0-9a-fA-F]{3,8}$/.test(color)) {
+    return undefined;
+  }
+  const bg = `color-mix(in srgb, ${color} 7%, var(--background-color-layer-1))`;
+  return {
+    "--kanban-col-bg": bg,
+    backgroundColor: bg,
+    ...(options?.withTopAccent
+      ? {
+          borderTopWidth: "2px",
+          borderTopStyle: "solid",
+          borderTopColor: `color-mix(in srgb, ${color} 55%, transparent)`,
+        }
+      : {}),
+  } as CSSProperties;
+}
 
 export interface IKanBan {
   issuesMap: IIssueMap;
@@ -191,10 +213,13 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
 
           // A collapsed column is one expand button. On the flat board it carries the vertical header; a swimlane
           // band cell is an empty extra target whose hover is shared with the column's other pieces.
+          const columnStyle = getKanbanColumnStyle(group_by, subList.color, { withTopAccent: !sub_group_by });
+
           if (!groupByVisibilityToggle.showIssues)
             return (
               <div
                 key={subList.id}
+                style={columnStyle}
                 className={cn("relative flex flex-shrink-0 flex-col bg-layer-1", {
                   [`${KANBAN_COLLAPSED_COLUMN_WIDTH} rounded-lg`]: !sub_group_by,
                   [`${KANBAN_SWIMLANE_COLLAPSED_COLUMN_WIDTH} min-h-30`]: !!sub_group_by,
@@ -217,6 +242,7 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
           return (
             <div
               key={subList.id}
+              style={columnStyle}
               className={cn("group relative flex flex-shrink-0 flex-col", {
                 "w-[336px]": groupByVisibilityToggle.showIssues,
                 "rounded-lg bg-layer-1 p-2": sub_group_by === null,
@@ -225,7 +251,12 @@ export const KanBan = observer(function KanBan(props: IKanBan) {
               })}
             >
               {sub_group_by === null && (
-                <div className="sticky top-0 z-[2] w-full flex-shrink-0 bg-layer-1 px-1 py-1.5">{groupHeaderCard}</div>
+                <div
+                  style={columnStyle ? { backgroundColor: "var(--kanban-col-bg)" } : undefined}
+                  className="sticky top-0 z-[2] w-full flex-shrink-0 bg-layer-1 px-1 py-1.5"
+                >
+                  {groupHeaderCard}
+                </div>
               )}
 
               {groupByVisibilityToggle.showIssues && (

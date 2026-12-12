@@ -9,11 +9,14 @@ from unittest.mock import patch
 
 import pytest
 import requests
+from django.urls import reverse
 from django_redis import get_redis_connection
+from rest_framework import status
+from rest_framework.test import APIClient
 
 from plane.bgtasks.netchat_task import dispatch_issue_notifications_to_netchat, send_netchat_dm_task
 from plane.bgtasks.workspace_invitation_task import workspace_invitation
-from plane.db.models import Notification, Project, WorkspaceMemberInvite
+from plane.db.models import Notification, Project, UserNotificationPreference, WorkspaceMemberInvite
 from plane.tests.factories import UserFactory
 from plane.utils.netchat import NetchatDmClient, NetchatNonRetryableError, NetchatRetryableError
 
@@ -68,7 +71,7 @@ class TestNetchatDmClient:
         calls = []
 
         def fake_request(method, url, headers=None, json=None, timeout=None):
-            calls.append((method, url, json, timeout, headers["Authorization"]))
+            calls.append((method, url, json, timeout, headers["Authorization"], headers.get("User-Agent")))
             if url.endswith("/api/v4/users/me"):
                 return _DummyResponse(200, {"id": "bot-1"})
             if url.endswith("/api/v4/users/email/alice%40viettel.vn"):
@@ -85,6 +88,7 @@ class TestNetchatDmClient:
             assert client.send_dm("Alice@viettel.vn", "First msg") is True
             assert len(calls) == 4
             assert calls[0][4] == "Bearer test-bot-token-123"
+            assert calls[0][5] == "Plane-NetChat-Bot/1.0"
             assert calls[0][3] == 20
 
             calls.clear()
@@ -351,3 +355,158 @@ class TestNetchatDispatchHooks:
         assert recipient == "newbie@viettel.vn"
         assert workspace.name in msg
         assert f"https://plane.internal/workspace-invitations/?invitation_id={invite.id}" in msg
+
+    def test_dispatch_issue_notifications_respects_user_preferences_and_falls_back_on_disabled_higher_priority(
+        self, netchat_settings, workspace
+    ):
+        actor = UserFactory(email="actor-pref@viettel.vn", first_name="An")
+        master_off = UserFactory(email="masteroff@viettel.vn")
+        mention_off_comment_on = UserFactory(email="commenton@viettel.vn")
+        missing_pref = UserFactory(email="nopref@viettel.vn")
+
+        UserNotificationPreference.objects.filter(user=master_off).update(netchat_enabled=False)
+        UserNotificationPreference.objects.filter(user=mention_off_comment_on).update(
+            netchat_enabled=True, netchat_mention=False, netchat_comment=True
+        )
+        UserNotificationPreference.objects.filter(user=missing_pref).delete()
+
+        project = Project.objects.create(name="PrefNetChat", identifier="PNC", workspace=workspace)
+        issue_id = uuid.uuid4()
+        base_issue = {
+            "id": str(issue_id),
+            "name": "Preference Gate Check",
+            "identifier": "PNC",
+            "sequence_id": 12,
+            "workspace_slug": workspace.slug,
+        }
+
+        notifs = [
+            Notification(
+                workspace=workspace,
+                project=project,
+                sender="in_app:issue_activities:mentioned",
+                triggered_by=actor,
+                receiver=master_off,
+                entity_identifier=issue_id,
+                entity_name="issue",
+                data={"issue": base_issue, "issue_activity": {"field": "comment", "verb": "created"}},
+            ),
+            Notification(
+                workspace=workspace,
+                project=project,
+                sender="in_app:issue_activities:mentioned",
+                triggered_by=actor,
+                receiver=mention_off_comment_on,
+                entity_identifier=issue_id,
+                entity_name="issue",
+                data={"issue": base_issue, "issue_activity": {"field": "comment", "verb": "created"}},
+            ),
+            Notification(
+                workspace=workspace,
+                project=project,
+                sender="in_app:issue_activities:subscribed",
+                triggered_by=actor,
+                receiver=mention_off_comment_on,
+                entity_identifier=issue_id,
+                entity_name="issue",
+                data={
+                    "issue": base_issue,
+                    "issue_activity": {"field": "comment", "verb": "created", "issue_comment": "Fallback comment"},
+                },
+            ),
+            Notification(
+                workspace=workspace,
+                project=project,
+                sender="in_app:issue_activities:mentioned",
+                triggered_by=actor,
+                receiver=missing_pref,
+                entity_identifier=issue_id,
+                entity_name="issue",
+                data={"issue": base_issue, "issue_activity": {"field": "description", "verb": "updated"}},
+            ),
+        ]
+
+        with patch("plane.bgtasks.netchat_task.send_netchat_dm_task.delay") as mock_delay:
+            dispatch_issue_notifications_to_netchat(notifs, str(actor.id))
+
+        assert mock_delay.call_count == 2
+        sent = {call.args[0]: call.args[1] for call in mock_delay.call_args_list}
+        assert "masteroff@viettel.vn" not in sent
+        assert "đã bình luận trong **PNC-12: Preference Gate Check**" in sent["commenton@viettel.vn"]
+        assert "> Fallback comment" in sent["commenton@viettel.vn"]
+        assert "đã nhắc đến bạn trong **PNC-12: Preference Gate Check**" in sent["nopref@viettel.vn"]
+
+    def test_workspace_invitation_skips_netchat_when_invite_pref_disabled(
+        self, netchat_settings, workspace, create_user
+    ):
+        invitee_optout = UserFactory(email="inviteoff@viettel.vn")
+        UserNotificationPreference.objects.filter(user=invitee_optout).update(netchat_invite=False)
+        invite_a = WorkspaceMemberInvite.objects.create(
+            workspace=workspace, email=invitee_optout.email, token="invite-off-1", role=15
+        )
+
+        invitee_master_off = UserFactory(email="invitemasteroff@viettel.vn")
+        UserNotificationPreference.objects.filter(user=invitee_master_off).update(netchat_enabled=False)
+        invite_b = WorkspaceMemberInvite.objects.create(
+            workspace=workspace, email=invitee_master_off.email, token="invite-off-2", role=15
+        )
+
+        with (
+            patch("plane.bgtasks.workspace_invitation_task.get_connection", side_effect=RuntimeError("no smtp")),
+            patch("plane.bgtasks.workspace_invitation_task.send_netchat_dm_task.delay") as mock_delay,
+        ):
+            for inv in (invite_a, invite_b):
+                workspace_invitation(
+                    email=inv.email,
+                    workspace_id=str(workspace.id),
+                    token=inv.token,
+                    current_site="https://plane.internal",
+                    inviter=create_user.email,
+                )
+
+        mock_delay.assert_not_called()
+
+    def test_notification_preference_endpoint_handles_missing_and_duplicate_rows(self):
+        user = UserFactory(email="prefapi@viettel.vn")
+        UserNotificationPreference.objects.filter(user=user).delete()
+
+        client = APIClient()
+        client.force_authenticate(user=user)
+        url = reverse("user-notification-preferences")
+
+        resp_get = client.get(url)
+        assert resp_get.status_code == status.HTTP_200_OK
+        for field in ("netchat_enabled", "netchat_mention", "netchat_assign", "netchat_comment", "netchat_invite"):
+            assert resp_get.data[field] is True
+
+        resp_patch = client.patch(url, {"netchat_enabled": False, "netchat_comment": False}, format="json")
+        assert resp_patch.status_code == status.HTTP_200_OK
+        assert resp_patch.data["netchat_enabled"] is False
+        assert resp_patch.data["netchat_comment"] is False
+
+        # Simulate duplicate global rows and ensure endpoint stays 200 without MultipleObjectsReturned.
+        UserNotificationPreference.objects.create(user=user, workspace=None, project=None, netchat_enabled=True)
+        assert client.get(url).status_code == status.HTTP_200_OK
+        resp_patch_dup = client.patch(url, {"netchat_assign": False}, format="json")
+        assert resp_patch_dup.status_code == status.HTTP_200_OK
+        assert resp_patch_dup.data["netchat_assign"] is False
+
+    def test_notification_preference_patches_preserve_concurrent_field_updates(self, session_client, create_user):
+        first_read = UserNotificationPreference.objects.get(user=create_user)
+        second_read = UserNotificationPreference.objects.get(user=create_user)
+        url = reverse("user-notification-preferences")
+
+        # Both requests read the same row before either request saves its field.
+        with patch(
+            "plane.app.views.notification.base.UserNotificationPreferenceEndpoint._get_or_create_global_preference",
+            side_effect=[first_read, second_read],
+        ):
+            master = session_client.patch(url, {"netchat_enabled": False}, format="json")
+            comment = session_client.patch(url, {"netchat_comment": False}, format="json")
+
+        assert master.status_code == comment.status_code == status.HTTP_200_OK
+        assert comment.data["netchat_enabled"] is False
+        assert comment.data["netchat_comment"] is False
+        first_read.refresh_from_db()
+        assert first_read.netchat_enabled is False
+        assert first_read.netchat_comment is False

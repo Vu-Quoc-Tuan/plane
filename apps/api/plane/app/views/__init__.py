@@ -219,6 +219,11 @@ from .analytic.project_analytics import (
     ProjectAdvanceAnalyticsChartEndpoint,
 )
 
+from .analytic.pm_health import (
+    WorkspacePMHealthAnalyticsEndpoint,
+    ProjectPMHealthAnalyticsEndpoint,
+)
+
 from .notification.base import (
     NotificationViewSet,
     UnreadNotificationEndpoint,

@@ -40,6 +40,13 @@ class ProjectAdvanceAnalyticsBaseView(BaseAPIView):
             project_ids=self.request.GET.get("project_ids", None),
         )
 
+    def _issue_guest_filter(self, issue_prefix: str = "") -> Q:
+        return (
+            Q(project__project_projectmember__role__gt=ROLE.GUEST.value)
+            | Q(project__guest_view_all_features=True)
+            | Q(**{f"{issue_prefix}created_by": self.request.user})
+        )
+
 
 class ProjectAdvanceAnalyticsEndpoint(ProjectAdvanceAnalyticsBaseView):
     def get_filtered_counts(self, queryset: QuerySet) -> Dict[str, int]:
@@ -183,16 +190,16 @@ class ProjectAdvanceAnalyticsChartEndpoint(ProjectAdvanceAnalyticsBaseView):
     def work_item_completion_chart(self, project_id, cycle_id=None, module_id=None) -> Dict[str, Any]:
         # Get the base queryset
         queryset = (
-            Issue.issue_objects.filter(**self.filters["base_filters"])
+            Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
             .filter(project_id=project_id)
             .select_related("workspace", "state", "parent")
             .prefetch_related("assignees", "labels", "issue_module__module", "issue_cycle__cycle")
         )
 
         if cycle_id is not None:
-            cycle_issues = CycleIssue.objects.filter(**self.filters["base_filters"], cycle_id=cycle_id).values_list(
-                "issue_id", flat=True
-            )
+            cycle_issues = CycleIssue.objects.filter(
+                self._issue_guest_filter("issue__"), **self.filters["base_filters"], cycle_id=cycle_id
+            ).values_list("issue_id", flat=True)
             cycle = Cycle.objects.filter(id=cycle_id).first()
             if cycle and cycle.start_date:
                 start_date = cycle.start_date.date()
@@ -202,9 +209,9 @@ class ProjectAdvanceAnalyticsChartEndpoint(ProjectAdvanceAnalyticsBaseView):
             queryset = cycle_issues
 
         elif module_id is not None:
-            module_issues = ModuleIssue.objects.filter(**self.filters["base_filters"], module_id=module_id).values_list(
-                "issue_id", flat=True
-            )
+            module_issues = ModuleIssue.objects.filter(
+                self._issue_guest_filter("issue__"), **self.filters["base_filters"], module_id=module_id
+            ).values_list("issue_id", flat=True)
             module = Module.objects.filter(id=module_id).first()
             if module and module.start_date:
                 start_date = module.start_date
@@ -325,7 +332,7 @@ class ProjectAdvanceAnalyticsChartEndpoint(ProjectAdvanceAnalyticsBaseView):
 
         if type == "custom-work-items":
             queryset = (
-                Issue.issue_objects.filter(**self.filters["base_filters"])
+                Issue.issue_objects.filter(self._issue_guest_filter(), **self.filters["base_filters"])
                 .filter(project_id=project_id)
                 .select_related("workspace", "state", "parent")
                 .prefetch_related("assignees", "labels", "issue_module__module", "issue_cycle__cycle")

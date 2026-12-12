@@ -94,3 +94,68 @@ export interface IAnalyticsParams {
   y_axis: ChartYAxisMetric;
   group_by?: ChartXAxisProperty;
 }
+
+export interface IPMHealthSummary {
+  total: number;
+  open_count: number;
+  in_progress: number;
+  not_started: number;
+  completed: number;
+  cancelled: number;
+  overdue: number;
+  due_today: number;
+  unassigned: number;
+  urgent_open: number;
+  completion_rate: number;
+}
+
+export interface IPMHealthStateItem {
+  id: string;
+  name: string;
+  color: string;
+  group: string;
+  count: number;
+}
+
+export interface IPMHealthWorkloadItem {
+  assignee_id: string;
+  display_name: string;
+  avatar_url: string | null;
+  todo_count: number;
+  in_progress_count: number;
+  overdue_count: number;
+  completed_count: number;
+}
+
+export type TPMHealthAttentionReason = "overdue" | "due_today" | "unassigned" | "urgent";
+
+export interface IPMHealthAttentionItem {
+  id: string;
+  sequence_id: number;
+  project_id: string;
+  project_identifier: string;
+  name: string;
+  priority: string;
+  target_date: string | null;
+  reason: TPMHealthAttentionReason;
+  days_overdue: number;
+  state: {
+    id: string;
+    name: string;
+    color: string;
+    group: string;
+  } | null;
+  assignees: {
+    id: string;
+    display_name: string;
+    avatar_url: string | null;
+  }[];
+}
+
+export interface IPMHealthResponse {
+  as_of: string;
+  summary: IPMHealthSummary;
+  by_state: IPMHealthStateItem[];
+  workload: IPMHealthWorkloadItem[];
+  attention_items: IPMHealthAttentionItem[];
+}

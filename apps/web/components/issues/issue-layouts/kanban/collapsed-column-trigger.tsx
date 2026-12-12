@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import { cn } from "@plane/utils";
 
@@ -27,6 +27,7 @@ type Props = {
    */
   focusable?: boolean;
   className?: string;
+  style?: CSSProperties;
   children?: ReactNode;
 };
 
@@ -35,7 +36,7 @@ type Props = {
  * "name · count" tooltip that follows the cursor down the strip.
  */
 export function KanbanCollapsedColumnTrigger(props: Props) {
-  const { columnId, title, count, onExpand, focusable = true, className, children } = props;
+  const { columnId, title, count, onExpand, focusable = true, className, style, children } = props;
 
   return (
     <Tooltip label={`${title} · ${count}`} side="right" trackCursorAxis="y" sticky>
@@ -47,6 +48,7 @@ export function KanbanCollapsedColumnTrigger(props: Props) {
         aria-hidden={focusable ? undefined : true}
         {...{ [COLLAPSED_COLUMN_ATTRIBUTE]: columnId }}
         onClick={onExpand}
+        style={style}
         className={cn(
           "cursor-pointer transition-colors outline-none hover:bg-layer-1-hover focus-visible:ring-2 focus-visible:ring-accent-strong focus-visible:ring-inset",
           className

@@ -297,19 +297,28 @@ class UserNotificationPreferenceEndpoint(BaseAPIView):
     model = UserNotificationPreference
     serializer_class = UserNotificationPreferenceSerializer
 
+    @staticmethod
+    def _get_or_create_global_preference(user):
+        pref = (
+            UserNotificationPreference.objects.filter(
+                user=user, workspace__isnull=True, project__isnull=True
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        if pref is None:
+            pref = UserNotificationPreference.objects.create(user=user, workspace=None, project=None)
+        return pref
+
     # request the object
     def get(self, request):
-        user_notification_preference, _ = UserNotificationPreference.objects.get_or_create(
-            user=request.user, workspace=None, project=None
-        )
+        user_notification_preference = self._get_or_create_global_preference(request.user)
         serializer = UserNotificationPreferenceSerializer(user_notification_preference)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
     # update the object
     def patch(self, request):
-        user_notification_preference, _ = UserNotificationPreference.objects.get_or_create(
-            user=request.user, workspace=None, project=None
-        )
+        user_notification_preference = self._get_or_create_global_preference(request.user)
         serializer = UserNotificationPreferenceSerializer(user_notification_preference, data=request.data, partial=True)
         if serializer.is_valid():
             serializer.save()

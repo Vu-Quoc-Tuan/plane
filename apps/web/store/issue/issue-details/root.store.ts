@@ -266,8 +266,12 @@ export class IssueDetail implements IIssueDetail {
   setIssueLinkData = (issueLinkData: TIssueLink | null) => (this.issueLinkData = issueLinkData);
 
   // issue
-  fetchIssue = async (workspaceSlug: string, projectId: string, issueId: string, options?: { silent?: boolean }) =>
-    this.issue.fetchIssue(workspaceSlug, projectId, issueId, options);
+  fetchIssue = async (
+    workspaceSlug: string,
+    projectId: string,
+    issueId: string,
+    options?: { silent?: boolean; shouldApply?: () => boolean }
+  ) => this.issue.fetchIssue(workspaceSlug, projectId, issueId, options);
   fetchIssueWithIdentifier = async (workspaceSlug: string, projectIdentifier: string, sequenceId: string) =>
     this.issue.fetchIssueWithIdentifier(workspaceSlug, projectIdentifier, sequenceId);
   updateIssue = async (workspaceSlug: string, projectId: string, issueId: string, data: Partial<TIssue>) =>

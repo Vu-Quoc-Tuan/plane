@@ -12,10 +12,8 @@ import { Spinner } from "@plane/blocks/spinner";
 // hooks
 import { useAnalytics } from "@/hooks/store/use-analytics";
 // plane web components
-import TotalInsights from "../../total-insights";
 import CreatedVsResolved from "../created-vs-resolved";
-import CustomizedInsights from "../customized-insights";
-import WorkItemsInsightTable from "../workitems-insight-table";
+import PMHealthSection from "../pm-health";
 
 type Props = {
   fullScreen: boolean;
@@ -23,10 +21,11 @@ type Props = {
   cycleDetails: ICycle | undefined;
   moduleDetails: IModule | undefined;
   isEpic?: boolean;
+  onClose?: () => void;
 };
 
 export const WorkItemsModalMainContent = observer(function WorkItemsModalMainContent(props: Props) {
-  const { projectDetails, cycleDetails, moduleDetails, fullScreen, isEpic } = props;
+  const { projectDetails, cycleDetails, moduleDetails, fullScreen, onClose } = props;
   const { updateSelectedProjects, updateSelectedCycle, updateSelectedModule, updateIsPeekView } = useAnalytics();
   const [isModalConfigured, setIsModalConfigured] = useState(false);
 
@@ -75,10 +74,8 @@ export const WorkItemsModalMainContent = observer(function WorkItemsModalMainCon
 
   return (
     <div className="flex flex-col gap-14 overflow-y-auto p-6">
-      <TotalInsights analyticsType="work-items" peekView={!fullScreen} />
+      <PMHealthSection peekView={!fullScreen} onClose={onClose} />
       <CreatedVsResolved />
-      <CustomizedInsights peekView={!fullScreen} isEpic={isEpic} />
-      <WorkItemsInsightTable />
     </div>
   );
 });

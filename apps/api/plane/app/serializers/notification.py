@@ -27,3 +27,11 @@ class UserNotificationPreferenceSerializer(BaseSerializer):
         model = UserNotificationPreference
         fields = "__all__"
         read_only_fields = ["user", "workspace", "project", "created_by", "updated_by", "deleted_at"]
+
+    def update(self, instance, validated_data):
+        for field, value in validated_data.items():
+            setattr(instance, field, value)
+
+        instance.save(update_fields=[*validated_data, "updated_at", "updated_by"])
+        instance.refresh_from_db()
+        return instance

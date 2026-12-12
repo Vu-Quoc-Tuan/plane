@@ -66,6 +66,7 @@ export const WorkItemsModal = observer(function WorkItemsModal(props: Props) {
           cycleDetails={cycleDetails}
           moduleDetails={moduleDetails}
           isEpic={isEpic}
+          onClose={handleClose}
         />
       </div>
     </ModalPortal>

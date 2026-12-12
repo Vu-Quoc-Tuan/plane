@@ -4,7 +4,7 @@
  * See the LICENSE file for details.
  */
 
-import { useCallback, useContext, useEffect, useRef } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useParams } from "next/navigation";
 import { mutate } from "swr";
 // context
@@ -83,7 +83,7 @@ export function useWorkspaceSync() {
   const lastPollAtRef = useRef(0);
   const flushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollSyncStateRef = useRef<(options?: { queueIfBusy?: boolean }) => Promise<void>>(async () => {});
-  const scheduleDeferredFlushRef = useRef<() => void>(() => {});
+  const flushPendingBucketsRef = useRef<(() => Promise<void>) | undefined>(undefined);
 
   const isUserInteracting = useCallback(() => {
     if (pointerDownRef.current) return true;
@@ -93,7 +93,7 @@ export function useWorkspaceSync() {
     return false;
   }, [rootStore]);
 
-  const flushPendingBuckets = useCallback(async () => {
+  const flushPendingBuckets = useCallback(async (): Promise<void> => {
     if (!rootStore || !workspaceSlug) return;
     if (pendingBucketsRef.current.size === 0 || isUserInteracting()) return;
 
@@ -101,6 +101,9 @@ export function useWorkspaceSync() {
     pendingBucketsRef.current.clear();
 
     const tasks: Promise<unknown>[] = [];
+    const mutationAtStart = getLastLocalMutationAt();
+    const shouldApply = () =>
+      flushPendingBucketsRef.current === flushPendingBuckets && getLastLocalMutationAt() === mutationAtStart;
     const currentPeek = rootStore.issue.issueDetail.peekIssue;
     const currentBrowseIssueId = workItemParam
       ? rootStore.issue.issueDetail.issue.getIssueIdByIdentifier(workItemParam)
@@ -112,38 +115,46 @@ export function useWorkspaceSync() {
     const currentIssueProjectId = currentPeek?.projectId ?? projectId ?? currentBrowseProjectId;
 
     if (dirty.has("proj_issues") && projectId) {
+      // The visible list or an issue itself can be mutated while its refresh is in flight.
+      const fetchOptions = {
+        silent: true,
+        shouldApply,
+      };
       if (cycleId) {
         const store = rootStore.issue.cycleIssues;
         if (store.paginationOptions && !hasLoadedBeyondFirstPage(store)) {
           tasks.push(
-            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, cycleId, { silent: true })
+            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, cycleId, fetchOptions)
           );
         }
       } else if (moduleId) {
         const store = rootStore.issue.moduleIssues;
         if (store.paginationOptions && !hasLoadedBeyondFirstPage(store)) {
           tasks.push(
-            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, moduleId, { silent: true })
+            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, moduleId, fetchOptions)
           );
         }
       } else if (viewId) {
         const store = rootStore.issue.projectViewIssues;
         if (store.paginationOptions && !hasLoadedBeyondFirstPage(store)) {
           tasks.push(
-            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, viewId, undefined, { silent: true })
+            store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, viewId, undefined, fetchOptions)
           );
         }
       } else {
         const store = rootStore.issue.projectIssues;
         if (store.paginationOptions && !hasLoadedBeyondFirstPage(store)) {
-          tasks.push(store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, { silent: true }));
+          tasks.push(store.fetchIssuesWithExistingPagination(workspaceSlug, projectId, undefined, fetchOptions));
         }
       }
     }
 
     if (dirty.has("issue") && currentIssueId && currentIssueProjectId) {
       tasks.push(
-        rootStore.issue.issueDetail.fetchIssue(workspaceSlug, currentIssueProjectId, currentIssueId, { silent: true })
+        rootStore.issue.issueDetail.fetchIssue(workspaceSlug, currentIssueProjectId, currentIssueId, {
+          silent: true,
+          shouldApply,
+        })
       );
     }
 
@@ -169,15 +180,6 @@ export function useWorkspaceSync() {
       await Promise.allSettled(tasks);
     }
   }, [cycleId, isUserInteracting, moduleId, projectId, rootStore, routeIssueId, viewId, workItemParam, workspaceSlug]);
-
-  const scheduleDeferredFlush = useCallback(() => {
-    if (pendingBucketsRef.current.size === 0) return;
-    if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
-    flushTimerRef.current = setTimeout(() => {
-      flushTimerRef.current = null;
-      void flushPendingBuckets();
-    }, INTERACTION_FLUSH_DELAY_MS);
-  }, [flushPendingBuckets]);
 
   const pollSyncState = useCallback(
     async (options?: { queueIfBusy?: boolean }) => {
@@ -227,7 +229,7 @@ export function useWorkspaceSync() {
         }
 
         if (pendingBucketsRef.current.size > 0) {
-          await flushPendingBuckets();
+          await flushPendingBucketsRef.current?.();
         }
       } catch {
         // Background sync fails silently and retries on next interval.
@@ -239,17 +241,20 @@ export function useWorkspaceSync() {
         }
       }
     },
-    [flushPendingBuckets, projectId, rootStore, routeIssueId, workItemParam, workspaceSlug]
+    [projectId, rootStore, routeIssueId, workItemParam, workspaceSlug]
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     pollSyncStateRef.current = pollSyncState;
-    scheduleDeferredFlushRef.current = scheduleDeferredFlush;
-  }, [pollSyncState, scheduleDeferredFlush]);
+    flushPendingBucketsRef.current = flushPendingBuckets;
+    return () => {
+      flushPendingBucketsRef.current = undefined;
+    };
+  }, [flushPendingBuckets, pollSyncState]);
 
   // Reset baselines only for the scope keys that actually changed, and immediately capture
   // a baseline for newly entered project/issue scopes so subsequent edits aren't missed.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const prevScope = scopeRef.current;
     const workspaceChanged = prevScope.workspaceSlug !== workspaceSlug;
     const sameWorkspace = !workspaceChanged && Boolean(workspaceSlug);
@@ -310,13 +315,22 @@ export function useWorkspaceSync() {
       pointerDownRef.current = true;
     };
 
+    const scheduleDeferredFlush = () => {
+      if (pendingBucketsRef.current.size === 0) return;
+      if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = setTimeout(() => {
+        flushTimerRef.current = null;
+        void flushPendingBucketsRef.current?.();
+      }, INTERACTION_FLUSH_DELAY_MS);
+    };
+
     const handlePointerUp = () => {
       pointerDownRef.current = false;
-      scheduleDeferredFlushRef.current();
+      scheduleDeferredFlush();
     };
 
     const handleFocusOut = () => {
-      scheduleDeferredFlushRef.current();
+      scheduleDeferredFlush();
     };
 
     document.addEventListener("visibilitychange", handleVisibilityChange);

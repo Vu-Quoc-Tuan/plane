@@ -16,7 +16,7 @@ import type {
 } from "@plane/types";
 // services
 // types
-import type { IBaseIssuesStore } from "../helpers/base-issues.store";
+import type { IBaseIssuesStore, TIssueListFetchOptions } from "../helpers/base-issues.store";
 import { BaseIssuesStore } from "../helpers/base-issues.store";
 import type { IIssueRootStore } from "../root.store";
 import type { IProjectViewIssuesFilter } from "./filter.store";
@@ -36,7 +36,7 @@ export interface IProjectViewIssues extends IBaseIssuesStore {
     projectId: string,
     viewId: string,
     loadType: TLoader,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -96,7 +96,7 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
     loadType: TLoader,
     options: IssuePaginationOptions,
     isExistingPaginationOptions: boolean = false,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     try {
       // set loader and clear store
@@ -113,6 +113,8 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
       const response = await this.issueService.getIssues(workspaceSlug, projectId, params, {
         signal: this.controller.signal,
       });
+
+      if (fetchOptions?.shouldApply?.() === false) return;
 
       // after fetching issues, call the base method to process the response further
       this.onfetchIssues(response, options, workspaceSlug, projectId, viewId, !isExistingPaginationOptions);
@@ -184,7 +186,7 @@ export class ProjectViewIssues extends BaseIssuesStore implements IProjectViewIs
     projectId: string,
     viewId: string,
     loadType: TLoader,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     if (!this.paginationOptions) return;
     return await this.fetchIssues(

@@ -90,6 +90,10 @@ const CreatedVsResolved = observer(function CreatedVsResolved() {
     []
   );
 
+  if (!isCreatedVsResolvedLoading && (!parsedData || parsedData.length < 2)) {
+    return null;
+  }
+
   return (
     <AnalyticsSectionWrapper
       title={t("workspace_analytics.created_vs_resolved")}

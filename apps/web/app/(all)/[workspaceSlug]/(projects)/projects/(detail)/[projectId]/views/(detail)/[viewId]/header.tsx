@@ -21,7 +21,7 @@ import { Button } from "@makeplane/propel/components/button";
 import { Icon } from "@makeplane/propel/components/icon";
 import { IconButton } from "@makeplane/propel/components/icon-button";
 import { IconButton as IconButtonElement } from "@makeplane/propel/elements/icon-button";
-import { AddOutline, LockOutline, PreferencesOutline, ViewsOutline } from "@makeplane/propel/icons";
+import { AddOutline, LockOutline, MembersOutline, PreferencesOutline, ViewsOutline } from "@makeplane/propel/icons";
 import { Tooltip } from "@makeplane/propel/components/tooltip";
 import type { IIssueDisplayFilterOptions, IIssueDisplayProperties } from "@plane/types";
 import { EIssuesStoreType, EViewAccess, EIssueLayoutTypes } from "@plane/types";
@@ -39,6 +39,7 @@ import {
   MobileLayoutSelection,
 } from "@/components/issues/issue-layouts/filters";
 import { ViewQuickActions } from "@/components/views/quick-actions";
+import { TEAM_WORK_VIEW_ID, TeamWorkHeaderControls } from "@/components/views/team-work-view";
 import { WorkItemFiltersToggle } from "@/components/work-item-filters/filters-toggle";
 // hooks
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
@@ -116,7 +117,8 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
     [workspaceSlug, projectId, viewId, updateFilters]
   );
 
-  const viewDetails = viewId ? getViewById(viewId.toString()) : null;
+  const isTeamWork = viewId === TEAM_WORK_VIEW_ID;
+  const viewDetails = !isTeamWork && viewId ? getViewById(viewId.toString()) : null;
   const workItemsCount = getGroupIssueCount(undefined, undefined, false);
   const publishLink = getPublishViewLink(viewDetails?.anchor);
 
@@ -125,19 +127,23 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
     EUserPermissionsLevel.PROJECT
   );
 
-  if (!viewDetails) return;
+  if (!isTeamWork && !viewDetails) return;
 
-  const switcherOptions = (projectViewIds ?? [])
-    .map<BreadcrumbNavigationItem | undefined>((id) => {
-      const _view = id === viewId ? viewDetails : getViewById(id);
-      if (!_view) return;
-      return {
-        key: _view.id,
-        label: _view.name,
-        content: <SwitcherLabel logo_props={_view.logo_props} name={_view.name} LabelIcon={ViewsOutline} />,
-      };
-    })
-    .filter((option) => option !== undefined);
+  const switcherOptions = isTeamWork
+    ? []
+    : (projectViewIds ?? [])
+        .map<BreadcrumbNavigationItem | undefined>((id) => {
+          const _view = id === viewId ? viewDetails : getViewById(id);
+          if (!_view) return;
+          return {
+            key: _view.id,
+            label: _view.name,
+            content: <SwitcherLabel logo_props={_view.logo_props} name={_view.name} LabelIcon={ViewsOutline} />,
+          };
+        })
+        .filter((option) => option !== undefined);
+
+  const isLocked = !isTeamWork && Boolean(viewDetails?.is_locked);
 
   return (
     <Header>
@@ -157,34 +163,54 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
               />
             }
           />
-          <Breadcrumbs.Item
-            component={
-              <BreadcrumbNavigationSelect
-                selectedItemKey={viewId ?? ""}
-                navigationItems={switcherOptions}
-                onChange={(value: string) => {
-                  router.push(`/${workspaceSlug}/projects/${projectId}/views/${value}`);
-                }}
-                label={viewDetails?.name}
-                icon={<SwitcherIcon logo_props={viewDetails.logo_props} LabelIcon={ViewsOutline} size={16} />}
-                placeholder={t("views")}
-                searchPlaceholder={t("common.search.label")}
-                emptyMessage={t("common.search.no_matches_found")}
-                suffix={
-                  workItemsCount && workItemsCount > 0 ? (
-                    <Tooltip label={`${workItemsCount} ${t("issue.label", { count: workItemsCount })}`} side="bottom">
-                      <Badge variant="brand" size="xs" label={String(workItemsCount)} />
-                    </Tooltip>
-                  ) : null
-                }
-                isLast
-              />
-            }
-            isLast
-          />
+          {isTeamWork ? (
+            <Breadcrumbs.Item
+              component={
+                <BreadcrumbLink
+                  label="Team Work"
+                  href={`/${workspaceSlug}/projects/${projectId}/views/${TEAM_WORK_VIEW_ID}`}
+                  icon={<MembersOutline className="h-4 w-4 text-accent-primary" />}
+                  isLast
+                />
+              }
+              isLast
+            />
+          ) : (
+            <Breadcrumbs.Item
+              component={
+                <BreadcrumbNavigationSelect
+                  selectedItemKey={viewId ?? ""}
+                  navigationItems={switcherOptions}
+                  onChange={(value: string) => {
+                    router.push(`/${workspaceSlug}/projects/${projectId}/views/${value}`);
+                  }}
+                  label={viewDetails?.name}
+                  icon={<SwitcherIcon logo_props={viewDetails?.logo_props} LabelIcon={ViewsOutline} size={16} />}
+                  placeholder={t("views")}
+                  searchPlaceholder={t("common.search.label")}
+                  emptyMessage={t("common.search.no_matches_found")}
+                  suffix={
+                    workItemsCount && workItemsCount > 0 ? (
+                      <Tooltip label={`${workItemsCount} ${t("issue.label", { count: workItemsCount })}`} side="bottom">
+                        <Badge variant="brand" size="xs" label={String(workItemsCount)} />
+                      </Tooltip>
+                    ) : null
+                  }
+                  isLast
+                />
+              }
+              isLast
+            />
+          )}
         </Breadcrumbs>
 
-        {viewDetails?.access === EViewAccess.PRIVATE ? (
+        {isTeamWork && workItemsCount && workItemsCount > 0 ? (
+          <Tooltip label={`${workItemsCount} ${t("issue.label", { count: workItemsCount })}`} side="bottom">
+            <Badge variant="brand" size="xs" label={String(workItemsCount)} />
+          </Tooltip>
+        ) : null}
+
+        {!isTeamWork && viewDetails?.access === EViewAccess.PRIVATE ? (
           <div className="cursor-default text-tertiary">
             <Tooltip label={"Private"}>
               <LockOutline className="h-4 w-4" />
@@ -193,12 +219,12 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
         ) : (
           <></>
         )}
-        {viewDetails.is_locked && (
+        {!isTeamWork && viewDetails?.is_locked && (
           <Badge variant="neutral" size="sm" startIcon={<Icon icon={LockOutline} />} label={t("common.locked")} />
         )}
       </Header.LeftItem>
       <Header.RightItem className="items-center">
-        {viewDetails.anchor && publishLink && (
+        {!isTeamWork && viewDetails?.anchor && publishLink && (
           <a href={publishLink} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center">
             <Badge
               variant="success"
@@ -209,7 +235,7 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
           </a>
         )}
         <>
-          {!viewDetails.is_locked && (
+          {!isLocked && (
             <>
               {/* five layout buttons do not fit a phone header next to the view name, so a layout menu is used there */}
               <div className="hidden @4xl:flex">
@@ -240,8 +266,12 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
               </div>
             </>
           )}
-          {viewId && <WorkItemFiltersToggle entityType={EIssuesStoreType.PROJECT_VIEW} entityId={viewId} />}
-          {!viewDetails.is_locked && (
+          {isTeamWork ? (
+            <TeamWorkHeaderControls />
+          ) : (
+            viewId && <WorkItemFiltersToggle entityType={EIssuesStoreType.PROJECT_VIEW} entityId={viewId} />
+          )}
+          {!isLocked && (
             <FiltersDropdown
               title={t("common.display")}
               placement="bottom-end"
@@ -292,15 +322,17 @@ export const ProjectViewIssuesHeader = observer(function ProjectViewIssuesHeader
             </div>
           </>
         )}
-        <div className="hidden md:block">
-          <ViewQuickActions
-            parentRef={parentRef}
-            customClassName="flex-shrink-0 flex items-center justify-center size-[26px] bg-layer-1/70 rounded-sm"
-            projectId={projectId.toString()}
-            view={viewDetails}
-            workspaceSlug={workspaceSlug.toString()}
-          />
-        </div>
+        {!isTeamWork && viewDetails && (
+          <div className="hidden md:block">
+            <ViewQuickActions
+              parentRef={parentRef}
+              customClassName="flex-shrink-0 flex items-center justify-center size-[26px] bg-layer-1/70 rounded-sm"
+              projectId={projectId.toString()}
+              view={viewDetails}
+              workspaceSlug={workspaceSlug.toString()}
+            />
+          </div>
+        )}
       </Header.RightItem>
     </Header>
   );

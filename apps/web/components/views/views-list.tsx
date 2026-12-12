@@ -4,25 +4,30 @@
  * See the LICENSE file for details.
  */
 
+import { useRef } from "react";
 import { observer } from "mobx-react";
 import { useParams } from "next/navigation";
 // plane imports
 import { EUserPermissionsLevel } from "@plane/constants";
 import { useTranslation } from "@plane/i18n";
 import { EmptyStateCompact, EmptyStateDetailed } from "@plane/blocks/empty-state";
+import { MembersOutline } from "@makeplane/propel/icons";
 import { EUserProjectRoles } from "@plane/types";
 // components
-import { ListLayout } from "@/components/core/list";
+import { ListItem, ListLayout } from "@/components/core/list";
 import { ViewListLoader } from "@/components/ui/loader/view-list-loader";
 // hooks
 import { useCommandPalette } from "@/hooks/store/use-command-palette";
 import { useProjectView } from "@/hooks/store/use-project-view";
 import { useUserPermissions } from "@/hooks/store/user";
+import { usePlatformOS } from "@/hooks/use-platform-os";
 // local imports
 import { ProjectViewListItem } from "./view-list-item";
 
 export const ProjectViewsList = observer(function ProjectViewsList() {
-  const { projectId } = useParams();
+  const { workspaceSlug, projectId } = useParams();
+  const teamWorkRef = useRef<HTMLDivElement | null>(null);
+  const { isMobile } = usePlatformOS();
   // plane hooks
   const { t } = useTranslation();
   // store hooks
@@ -50,16 +55,25 @@ export const ProjectViewsList = observer(function ProjectViewsList() {
   }
 
   return (
-    <>
-      {filteredProjectViews.length > 0 ? (
-        <div className="flex h-full w-full flex-col">
-          <ListLayout>
-            {filteredProjectViews.map((view) => (
-              <ProjectViewListItem key={view.id} view={view} />
-            ))}
-          </ListLayout>
-        </div>
-      ) : (
+    <div className="flex h-full w-full flex-col">
+      <ListLayout>
+        <ListItem
+          prependTitleElement={<MembersOutline className="h-4 w-4 text-accent-primary" />}
+          title="Team Work"
+          itemLink={`/${workspaceSlug}/projects/${projectId}/views/team-work`}
+          actionableItems={
+            <span className="rounded border border-subtle bg-layer-1 px-2 py-0.5 text-caption-sm-medium text-tertiary">
+              Built-in
+            </span>
+          }
+          isMobile={isMobile}
+          parentRef={teamWorkRef}
+        />
+        {filteredProjectViews.map((view) => (
+          <ProjectViewListItem key={view.id} view={view} />
+        ))}
+      </ListLayout>
+      {filteredProjectViews.length === 0 && (
         <EmptyStateDetailed
           assetKey="view"
           title={t("project_empty_state.views.title")}
@@ -74,6 +88,6 @@ export const ProjectViewsList = observer(function ProjectViewsList() {
           ]}
         />
       )}
-    </>
+    </div>
   );
 });

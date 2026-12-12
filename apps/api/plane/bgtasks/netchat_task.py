@@ -9,7 +9,7 @@ import logging
 from celery import shared_task
 from django.conf import settings
 
-from plane.db.models import User
+from plane.db.models import User, UserNotificationPreference
 from plane.utils.netchat import (
     NetchatDmClient,
     NetchatNonRetryableError,
@@ -35,24 +35,30 @@ _EVENT_PREFERENCE_FIELD = {
 }
 
 
+def _is_pref_allowed(pref, event_kind: str) -> bool:
+    field = _EVENT_PREFERENCE_FIELD.get(event_kind)
+    if not field or pref is None:
+        return True
+    if not getattr(pref, "netchat_enabled", True):
+        return False
+    return bool(getattr(pref, field, True))
+
+
 def is_netchat_allowed_for_user(user_id, event_kind: str) -> bool:
     """Per-user NetChat opt-out. Missing preference row defaults to ON."""
     if not user_id:
         return True
-    field = _EVENT_PREFERENCE_FIELD.get(event_kind)
-    if not field:
+    if event_kind not in _EVENT_PREFERENCE_FIELD:
         return True
     try:
-        from plane.db.models import UserNotificationPreference
-
-        pref = UserNotificationPreference.objects.filter(
-            user_id=user_id, workspace__isnull=True, project__isnull=True
-        ).first()
-        if pref is None:
-            return True
-        if not getattr(pref, "netchat_enabled", True):
-            return False
-        return bool(getattr(pref, field, True))
+        pref = (
+            UserNotificationPreference.objects.filter(
+                user_id=user_id, workspace__isnull=True, project__isnull=True
+            )
+            .order_by("-created_at")
+            .first()
+        )
+        return _is_pref_allowed(pref, event_kind)
     except Exception:
         logger.warning("NetChat preference lookup failed for user=%s", user_id, exc_info=True)
         return True
@@ -124,10 +130,8 @@ def dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id) -> Non
         return
 
     try:
-        deduped: dict[tuple[str, str], dict] = {}
-        user_ids: set[str] = set()
-        if actor_id:
-            user_ids.add(str(actor_id))
+        candidates: list[tuple[str, str, str, str, dict, str]] = []
+        receiver_ids: set[str] = set()
 
         for notification in bulk_notifications:
             receiver_id = getattr(notification, "receiver_id", None)
@@ -142,11 +146,41 @@ def dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id) -> Non
                 continue
 
             entity_str = str(getattr(notification, "entity_identifier", "") or "")
-            key = (receiver_str, entity_str)
             data = notification.data or {}
             issue_data = data.get("issue") or {}
             workspace_slug = str(issue_data.get("workspace_slug") or getattr(notification.workspace, "slug", "") or "")
+            candidates.append((receiver_str, entity_str, event_kind, comment_text, issue_data, workspace_slug))
+            receiver_ids.add(receiver_str)
 
+        if not candidates:
+            return
+
+        prefs_by_user: dict[str, UserNotificationPreference] = {}
+        try:
+            for pref in UserNotificationPreference.objects.filter(
+                user_id__in=receiver_ids, workspace__isnull=True, project__isnull=True
+            ).order_by("-created_at"):
+                prefs_by_user.setdefault(str(pref.user_id), pref)
+        except Exception:
+            logger.warning("NetChat preference bulk lookup failed", exc_info=True)
+
+        deduped: dict[tuple[str, str], dict] = {}
+        user_ids: set[str] = set()
+        if actor_id:
+            user_ids.add(str(actor_id))
+
+        # Gate by per-user preferences before deduplicating so disabling a higher-priority
+        # event (e.g. mention) still falls back to an enabled lower-priority event (e.g. comment).
+        for receiver_str, entity_str, event_kind, comment_text, issue_data, workspace_slug in candidates:
+            if not _is_pref_allowed(prefs_by_user.get(receiver_str), event_kind):
+                logger.info(
+                    "NetChat DM skipped (user preference off) for receiver=%s event=%s",
+                    receiver_str,
+                    event_kind,
+                )
+                continue
+
+            key = (receiver_str, entity_str)
             existing = deduped.get(key)
             if existing is None or _EVENT_PRIORITY[event_kind] > _EVENT_PRIORITY[existing["event_kind"]]:
                 resolved_comment = comment_text or (existing["comment_text"] if existing else "")
@@ -178,13 +212,6 @@ def dispatch_issue_notifications_to_netchat(bulk_notifications, actor_id) -> Non
         for item in deduped.values():
             receiver = users_by_id.get(item["receiver_id"])
             if not receiver or not receiver.email:
-                continue
-            if not is_netchat_allowed_for_user(item["receiver_id"], item["event_kind"]):
-                logger.info(
-                    "NetChat DM skipped (user preference off) for receiver=%s event=%s",
-                    item["receiver_id"],
-                    item["event_kind"],
-                )
                 continue
             issue_data = item["issue_data"]
             identifier = str(issue_data.get("identifier") or "")

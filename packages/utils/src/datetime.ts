@@ -447,13 +447,17 @@ export const processRelativeDate = (value: string): Date => {
  * @param filterValue The date filter string (e.g., "1_weeks;after;fromnow" or "2024-12-01;after")
  * @returns Object containing the comparison type and target date
  */
-export const parseDateFilter = (filterValue: string): { type: "after" | "before"; date: Date } => {
+export type TDateFilterOperator = "after" | "before" | "exact";
+
+export const parseDateFilter = (filterValue: string): { type: TDateFilterOperator; date: Date } => {
   const parts = filterValue.split(";");
   const dateStr = parts[0];
-  const type = parts[1] as "after" | "before";
+  const type = parts[1] as TDateFilterOperator;
 
   let date: Date;
-  if (dateStr.includes("_")) {
+  if (dateStr === "today") {
+    date = new Date();
+  } else if (dateStr.includes("_")) {
     // Handle relative dates (e.g., "1_weeks;after;fromnow")
     date = processRelativeDate(dateStr);
   } else {
@@ -468,10 +472,10 @@ export const parseDateFilter = (filterValue: string): { type: "after" | "before"
  * Checks if a date meets the filter criteria
  * @param dateToCheck The date to check
  * @param filterDate The filter date to compare against
- * @param type The type of comparison ('after' or 'before')
+ * @param type The type of comparison ('after', 'before', or 'exact')
  * @returns boolean indicating if the date meets the criteria
  */
-export const checkDateCriteria = (dateToCheck: Date | null, filterDate: Date, type: "after" | "before"): boolean => {
+export const checkDateCriteria = (dateToCheck: Date | null, filterDate: Date, type: TDateFilterOperator): boolean => {
   if (!dateToCheck) return false;
 
   const checkDate = new Date(dateToCheck);
@@ -479,6 +483,9 @@ export const checkDateCriteria = (dateToCheck: Date | null, filterDate: Date, ty
   const normalizedFilter = new Date(filterDate.getTime());
   normalizedFilter.setHours(0, 0, 0, 0);
 
+  if (type === "exact") {
+    return normalizedCheck.getTime() === normalizedFilter.getTime();
+  }
   return type === "after" ? normalizedCheck >= normalizedFilter : normalizedCheck <= normalizedFilter;
 };
 

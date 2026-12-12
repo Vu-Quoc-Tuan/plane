@@ -48,6 +48,11 @@ import type { IBaseIssueFilterStore } from "./issue-filter-helper.store";
 
 export type TIssueDisplayFilterOptions = Exclude<TIssueGroupByOptions, null> | "target_date";
 
+export type TIssueListFetchOptions = {
+  silent?: boolean;
+  shouldApply?: () => boolean;
+};
+
 export enum EIssueGroupedAction {
   ADD = "ADD",
   DELETE = "DELETE",

@@ -8,6 +8,7 @@
 import { API_BASE_URL } from "@plane/constants";
 import type {
   IAnalyticsResponse,
+  IPMHealthResponse,
   TAnalyticsTabsBase,
   TAnalyticsGraphsBase,
   TAnalyticsFilterParams,
@@ -82,6 +83,25 @@ export class AnalyticsService extends APIService {
         ...params,
       },
     })
+      .then((res) => res?.data)
+      .catch((err) => {
+        throw err?.response?.data;
+      });
+  }
+
+  async getPMHealthAnalytics(
+    workspaceSlug: string,
+    params?: TAnalyticsFilterParams,
+    isPeekView?: boolean
+  ): Promise<IPMHealthResponse> {
+    const processedUrl = this.processUrl<Exclude<TAnalyticsTabsBase, "overview">>(
+      "pm-health-analytics",
+      workspaceSlug,
+      "work-items",
+      params,
+      isPeekView
+    );
+    return this.get(processedUrl, { params })
       .then((res) => res?.data)
       .catch((err) => {
         throw err?.response?.data;

@@ -204,6 +204,7 @@ export const IssueDescriptionEditor = observer(function IssueDescriptionEditor(p
                   })
                 }
                 containerClassName="pt-3 min-h-[120px]"
+                displayConfig={{ fontSize: "small-font" }}
                 uploadFile={async (blockId, file) => {
                   try {
                     const { asset_id } = await uploadEditorAsset({

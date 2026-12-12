@@ -9,6 +9,7 @@ from django.db.models import Q
 from django_filters import FilterSet, filters
 
 from plane.db.models import Issue
+from plane.utils.issue_filters import get_local_today
 
 
 class UUIDInFilter(filters.BaseInFilter, filters.UUIDFilter):
@@ -165,6 +166,12 @@ class IssueFilterSet(BaseFilterSet):
     project_id = filters.UUIDFilter(field_name="project_id")
     project_id__in = UUIDInFilter(field_name="project_id", lookup_expr="in")
 
+    priority = filters.CharFilter(field_name="priority")
+
+    schedule = filters.CharFilter(method="filter_schedule")
+    schedule__exact = filters.CharFilter(method="filter_schedule")
+    schedule__in = CharInFilter(method="filter_schedule_in", lookup_expr="in")
+
     subscriber_id = filters.UUIDFilter(method="filter_subscriber_id")
     subscriber_id__in = UUIDInFilter(method="filter_subscriber_id_in", lookup_expr="in")
 
@@ -295,3 +302,32 @@ class IssueFilterSet(BaseFilterSet):
             issue_subscribers__subscriber_id__in=value,
             issue_subscribers__deleted_at__isnull=True,
         )
+
+    def _schedule_q(self, preset: str, today) -> Q:
+        if preset == "active_today":
+            return (
+                Q(start_date__lte=today, target_date__gte=today)
+                | Q(start_date=today, target_date__isnull=True)
+                | Q(target_date=today)
+            )
+        if preset == "due_today":
+            return Q(target_date=today)
+        if preset == "overdue":
+            return Q(target_date__lt=today) & ~Q(state__group__in=("completed", "cancelled"))
+        return Q(pk__in=[])
+
+    def filter_schedule(self, queryset, name, value):
+        """Filter by dynamic relative schedule preset using local calendar date."""
+        today = get_local_today()
+        return self._schedule_q(str(value).strip(), today)
+
+    def filter_schedule_in(self, queryset, name, values):
+        """Filter by one or more dynamic schedule presets combined with OR."""
+        today = get_local_today()
+        presets = [str(v).strip() for v in (values or []) if str(v).strip()]
+        if not presets:
+            return Q(pk__in=[])
+        combined = Q()
+        for preset in presets:
+            combined |= self._schedule_q(preset, today)
+        return combined

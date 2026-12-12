@@ -131,32 +131,37 @@ export const ModuleListItemAction = observer(function ModuleListItemAction(props
 
   return (
     <>
-      <DateRangeSelect
-        variant="pill-sm"
-        className="max-w-none"
-        value={{
-          from: getDate(moduleDetails.start_date) ?? null,
-          to: getDate(moduleDetails.target_date) ?? null,
-        }}
-        onChange={(range) => {
-          void handleModuleDetailsChange({
-            start_date: range.from ? renderFormattedPayloadDate(range.from) : null,
-            target_date: range.to ? renderFormattedPayloadDate(range.to) : null,
-          });
-        }}
-        mergeDates
-        placeholder={`${t("start_date")} - ${t("end_date")}`}
-        weekStartsOn={userProfile?.start_of_the_week}
-        disabled={isDisabled}
-        icon={renderIcon ? undefined : <CalendarOutline aria-hidden="true" />}
-      />
+      <div className="flex shrink-0 md:w-44">
+        <DateRangeSelect
+          variant="pill-sm"
+          className="max-w-none md:w-full"
+          value={{
+            from: getDate(moduleDetails.start_date) ?? null,
+            to: getDate(moduleDetails.target_date) ?? null,
+          }}
+          onChange={(range) => {
+            void handleModuleDetailsChange({
+              start_date: range.from ? renderFormattedPayloadDate(range.from) : null,
+              target_date: range.to ? renderFormattedPayloadDate(range.to) : null,
+            });
+          }}
+          mergeDates
+          placeholder={`${t("start_date")} - ${t("end_date")}`}
+          weekStartsOn={userProfile?.start_of_the_week}
+          disabled={isDisabled}
+          icon={renderIcon ? undefined : <CalendarOutline aria-hidden="true" />}
+        />
+      </div>
 
       {moduleStatus && (
-        <ModuleStatusDropdown
-          isDisabled={isDisabled}
-          moduleDetails={moduleDetails}
-          handleModuleDetailsChange={handleModuleDetailsChange}
-        />
+        <div className="flex shrink-0 md:w-32">
+          <ModuleStatusDropdown
+            isDisabled={isDisabled}
+            buttonClassName="md:w-full"
+            moduleDetails={moduleDetails}
+            handleModuleDetailsChange={handleModuleDetailsChange}
+          />
+        </div>
       )}
 
       {/* sized like the sm icon buttons beside it so the lead, star and menu sit on one even rhythm */}

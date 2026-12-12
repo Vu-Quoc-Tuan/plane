@@ -13,6 +13,10 @@ let lastLocalMutationAt = 0;
 
 export const getLastLocalMutationAt = () => lastLocalMutationAt;
 
+function markLocalMutation() {
+  lastLocalMutationAt = Math.max(lastLocalMutationAt + 1, Date.now());
+}
+
 const MUTATION_METHODS = new Set(["post", "put", "patch", "delete"]);
 
 export abstract class APIService {
@@ -31,6 +35,10 @@ export abstract class APIService {
 
   private setupInterceptors() {
     this.axiosInstance.interceptors.request.use((config) => {
+      const method = config.method?.toLowerCase();
+      if (method && MUTATION_METHODS.has(method)) {
+        markLocalMutation();
+      }
       try {
         if (config.url) {
           config.url = normalizeAPIRequestURL(config.url, this.baseURL);
@@ -47,7 +55,7 @@ export abstract class APIService {
       (response) => {
         const method = response.config?.method?.toLowerCase();
         if (method && MUTATION_METHODS.has(method)) {
-          lastLocalMutationAt = Date.now();
+          markLocalMutation();
         }
         return response;
       },

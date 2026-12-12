@@ -19,12 +19,13 @@ type ModuleStatusOption = (typeof MODULE_STATUS)[number];
 type Props = {
   isDisabled: boolean;
   variant?: SelectVariant;
+  buttonClassName?: string;
   moduleDetails: IModule;
   handleModuleDetailsChange: (payload: Partial<IModule>) => Promise<void>;
 };
 
 export const ModuleStatusDropdown = observer(function ModuleStatusDropdown(props: Props) {
-  const { isDisabled, variant = "pill-sm", moduleDetails, handleModuleDetailsChange } = props;
+  const { isDisabled, variant = "pill-sm", buttonClassName, moduleDetails, handleModuleDetailsChange } = props;
   const { t } = useTranslation();
   // fall back to backlog so a module without a status can still have one set
   const moduleStatus =
@@ -50,6 +51,7 @@ export const ModuleStatusDropdown = observer(function ModuleStatusDropdown(props
       <Select.Trigger
         disabled={isDisabled}
         variant={variant}
+        className={buttonClassName}
         prependIcon={() => <ModuleStatusIcon status={moduleStatus.value} />}
         label={(statuses: ModuleStatusOption[]) => (statuses[0] ? t(statuses[0].i18n_label) : "")}
         tooltip

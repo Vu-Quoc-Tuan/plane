@@ -155,6 +155,7 @@ def get_analytics_filters(
         "workspace__slug": slug,
         "project__project_projectmember__member": user,
         "project__project_projectmember__is_active": True,
+        "project__project_projectmember__deleted_at__isnull": True,
         "project__deleted_at__isnull": True,
         "project__archived_at__isnull": True,
     }
@@ -164,6 +165,7 @@ def get_analytics_filters(
         "workspace__slug": slug,
         "project_projectmember__member": user,
         "project_projectmember__is_active": True,
+        "project_projectmember__deleted_at__isnull": True,
         "deleted_at__isnull": True,
         "archived_at__isnull": True,
     }

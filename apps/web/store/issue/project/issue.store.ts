@@ -16,7 +16,7 @@ import type {
 } from "@plane/types";
 // helpers
 // base class
-import type { IBaseIssuesStore } from "../helpers/base-issues.store";
+import type { IBaseIssuesStore, TIssueListFetchOptions } from "../helpers/base-issues.store";
 import { BaseIssuesStore } from "../helpers/base-issues.store";
 // services
 import type { IIssueRootStore } from "../root.store";
@@ -31,13 +31,13 @@ export interface IProjectIssues extends IBaseIssuesStore {
     loadType: TLoader,
     option: IssuePaginationOptions,
     isExistingPaginationOptions?: boolean,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => Promise<TIssuesResponse | undefined>;
   fetchIssuesWithExistingPagination: (
     workspaceSlug: string,
     projectId: string,
     loadType: TLoader,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => Promise<TIssuesResponse | undefined>;
   fetchNextIssues: (
     workspaceSlug: string,
@@ -111,7 +111,7 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
     loadType: TLoader = "init-loader",
     options: IssuePaginationOptions,
     isExistingPaginationOptions: boolean = false,
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     try {
       // set loader and clear store
@@ -128,6 +128,8 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
       const response = await this.issueService.getIssues(workspaceSlug, projectId, params, {
         signal: this.controller.signal,
       });
+
+      if (fetchOptions?.shouldApply?.() === false) return;
 
       // after fetching issues, call the base method to process the response further
       this.onfetchIssues(response, options, workspaceSlug, projectId, undefined, !isExistingPaginationOptions);
@@ -192,7 +194,7 @@ export class ProjectIssues extends BaseIssuesStore implements IProjectIssues {
     workspaceSlug: string,
     projectId: string,
     loadType: TLoader = "mutation",
-    fetchOptions?: { silent?: boolean }
+    fetchOptions?: TIssueListFetchOptions
   ) => {
     if (!this.paginationOptions) return;
     return await this.fetchIssues(workspaceSlug, projectId, loadType, this.paginationOptions, true, fetchOptions);

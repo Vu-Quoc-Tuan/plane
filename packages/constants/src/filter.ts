@@ -10,6 +10,18 @@ export enum E_SORT_ORDER {
 }
 export const DATE_AFTER_FILTER_OPTIONS = [
   {
+    name: "Today",
+    value: "today;exact",
+  },
+  {
+    name: "Today or earlier",
+    value: "today;before",
+  },
+  {
+    name: "Today or later",
+    value: "today;after",
+  },
+  {
     name: "1 week from now",
     value: "1_weeks;after;fromnow",
   },
